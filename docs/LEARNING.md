@@ -153,6 +153,9 @@ print statements go nowhere useful. Use a `MessageBox`, the grid, or a debugger.
 - If you see `error CS...`, that is the C# compiler. `error MSB...` is MSBuild, the
   project/build system.
 
+To create a *new* project rather than build this one, see
+[Starting a new project from scratch](#15-starting-a-new-project-from-scratch).
+
 ---
 
 ## 5. Anatomy of the repo
@@ -483,7 +486,168 @@ Two habits worth forming now:
 
 ---
 
-## 15. Where to go next
+## 15. Starting a new project from scratch
+
+The experiments in `learn/` each get their own project and solution. Here is the whole
+recipe, including the two gotchas that cost people an afternoon.
+
+### 15.1 The three commands
+
+From the `learn` folder:
+
+```
+dotnet new sln -n SimplePing
+dotnet new console -n SimplePing
+dotnet sln add SimplePing\SimplePing.csproj
+```
+
+Result:
+
+```
+learn\SimplePing\SimplePing.sln
+learn\SimplePing\SimplePing.csproj
+learn\SimplePing\Program.cs
+```
+
+If you write the `.csproj` yourself instead (as this repo does), the last two commands
+are all you need:
+
+```
+mkdir learn\SimplePing
+cd learn\SimplePing
+dotnet new sln -n SimplePing
+dotnet sln add .\SimplePing.csproj
+```
+
+`dotnet new sln` only creates an empty file; `dotnet sln add` records the project in it.
+Nothing is moved or copied.
+
+### 15.2 What a solution is, and is not
+
+A `.sln` is a text file listing projects by **relative path**. It compiles nothing on its
+own. A `.csproj` builds perfectly well with no solution at all, so why bother?
+
+- Visual Studio: "Open solution" vs "open one project"; F5 and build work across all
+  projects in it.
+- One `dotnet build` compiles everything listed.
+- Grouping: solution folders (like `learn` in the root `NetTimeCheck.sln`) keep
+  experiments visually separate without moving files.
+
+Both `.sln` and `.csproj` are plain text and belong in git. Edit the `.sln` with the
+`dotnet sln` commands, not by hand — it is full of GUIDs.
+
+### 15.3 The commands you will actually use
+
+| Command | What it does |
+|---|---|
+| `dotnet new list` | list every installed template |
+| `dotnet new sln -n Name` | empty `Name.sln` in the current folder (`-o` for another folder) |
+| `dotnet new console -n Name` | console project: folder, `.csproj`, `Program.cs` |
+| `dotnet new console -n Name --use-program-main` | same, but with an explicit `Program.Main` |
+| `dotnet new gitignore` | generate a standard `.gitignore` for .NET |
+| `dotnet sln list` | show the projects in the solution |
+| `dotnet sln add <proj>` | add a project (`--in-root` skips the folder prompt) |
+| `dotnet sln add <proj> -s learn` | add it inside a solution folder named `learn` |
+| `dotnet sln remove <proj>` | remove it (the files stay on disk) |
+| `dotnet build <file>` | build that exact `.sln` or `.csproj` |
+| `dotnet run --project <dir>` | build and run that project |
+
+### 15.4 Gotcha: the templates only know modern .NET
+
+```
+> dotnet new console -f net48
+'net48' is not a valid value for -f. The possible values are:
+   net8.0   - Target net8.0
+```
+
+The .NET 8 SDK templates target modern .NET only. So either scaffold normally and then
+edit the `.csproj`, or write the six lines yourself. The settings this repo relies on:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
+```
+
+Use `Exe` for a console app, `WinExe` for a GUI app. Keep the other five: without
+`TargetFramework` nothing builds at all, and without the rest you silently get different
+compiler behaviour than the main project.
+
+### 15.5 Gotcha: a missing `TargetFramework` reports badly
+
+If `<TargetFramework>` is empty or absent, building the **project** says:
+
+```
+error NETSDK1013: The TargetFramework value '' was not recognized.
+```
+
+Building the **solution** says something much less helpful, and it does not name the
+offending project:
+
+```
+error : Invalid framework identifier ''. [C:\...\NetTimeCheck.sln]
+```
+
+When you see that, build each project in the solution until one reports NETSDK1013.
+That is the one to fix.
+
+### 15.6 Gotcha: projects in a solution build together
+
+A `.csproj` file does not care what solution it is in; the solution decides what gets
+built. So:
+
+- `dotnet build` at the repo root builds `NetTimeCheck.sln`, including any `learn/`
+  project you added to it. A half-finished experiment then breaks the root build.
+- `build.cmd` is unaffected: it names `NetTimeCheck.csproj` explicitly. The release path
+  never depends on what is in `learn/`.
+- In a folder that holds both `X.sln` and `X.csproj`, `dotnet build` builds the
+  **solution**. Name the file if you want to be certain: `dotnet build X.csproj`.
+
+### 15.7 Gotcha: top-level statements versus `Main`
+
+The default console template generates top-level statements:
+
+```csharp
+Console.WriteLine("Hello, World!");
+```
+
+That is a `Main` in disguise. This repo writes a real `Program` class with `Main`, so
+scaffold with `--use-program-main` or add the class yourself. Two entry points in one
+project is **CS0017** ("more than one entry point"). Keep one `Main` per project, and
+never put a console `Main` in `NetTimeCheck.csproj` — it is a `WinExe` with its own.
+
+### 15.8 Checklist for a new `learn` project
+
+1. `mkdir learn\Name`
+2. `cd learn\Name` then `dotnet new sln -n Name`
+3. Write `Name.csproj` with the six properties above (`Exe`, `net48`, C# 10, warnings as
+   errors).
+4. `dotnet sln add .\Name.csproj`
+5. Write `Program.cs` (and further classes, one per file).
+6. `dotnet build` — it must report `0 Warning(s) 0 Error(s)`.
+7. `dotnet run --project . -- <args>` to try it.
+
+`bin/` and `obj/` are already ignored by the repo's `.gitignore`, so a new project needs
+no extra ignore rules.
+
+### 15.9 Conventions in this repo
+
+- One folder per experiment: `learn/<Name>/<Name>.csproj` plus `<Name>.sln`.
+- Folder name, project name, and assembly name match. It makes the output path
+  predictable: `learn\<Name>\bin\Debug\net48\<Name>.exe`.
+- `learn/` is scratch space. It is never shipped, never part of `build.cmd`, and never
+  part of the definition of done.
+- A learn project may be added to the root solution under the `learn` solution folder
+  (`dotnet sln add learn\<Name>\<Name>.csproj -s learn`), but only while it builds.
+
+## 16. Where to go next
 
 - Microsoft's C# guide and the .NET API browser (`learn.microsoft.com/dotnet`) — for
   `net48`, use the API browser's ".NET Framework 4.8" filter.

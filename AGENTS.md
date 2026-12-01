@@ -8,7 +8,7 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 ## 2. Hard constraints (never violate)
 1. **Toolchain:** .NET 8 SDK (`dotnet build`) with the SDK-style project `NetTimeCheck.csproj`, `TargetFramework` = **`net48`** (.NET Framework 4.8), `LangVersion` = 10. Do not change the target framework or language version without explicit approval.
 2. **Language features:** modern C# up to 10 is allowed (string interpolation, `?.`, `??`, expression-bodied members, `out var`, tuples, pattern matching, `async/await`). **Do NOT use** features that need runtime support missing from .NET Framework: `Index`/`Range` (`^1`, `..`), `record` types, `init` accessors, default interface members, `System.Text.Json`, `Span<T>`-centric code. Nullable reference types are disabled; implicit usings are disabled (write explicit `using`s).
-3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files are `NetTimeCheck.csproj` and `app.manifest`.
+3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files of the shipped app are `NetTimeCheck.csproj` and `app.manifest`; `learn/` scratch projects are separate and are never part of the release.
 4. **Zero dependencies.** No `<PackageReference>`, no third-party DLLs, no ILMerge/Costura, no downloaded resources. Only the framework assemblies (`System`, `System.Core`, `System.Windows.Forms`, `System.Drawing`).
 5. **Single output file:** `dist\NetTimeCheck.exe`. No config file, no registry writes, no files written next to the exe unless the operator clicks *Export CSV*. `build.cmd` removes `.pdb` and `.config` side files.
 6. **Target runtime: .NET Framework 4.8** (built into Windows 10 1903+ and Windows 11). The `net48` targeting pack enforces this at compile time; do not reference anything newer.
@@ -42,6 +42,8 @@ docs/LEARNING.md      guided tour for developers new to .NET (keep it accurate, 
 docs/REQUIREMENTS.md
 docs/ARCHITECTURE.md
 docs/TEST_PLAN.md
+learn/              scratch console projects, one folder each (see docs/LEARNING.md §15).
+                    Not built by build.cmd, never shipped, may be mid-edit.
 src/Program.cs        entry point, runtime check, global exception handler
 src/MainForm.cs       all UI (code-built), event wiring
 src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
