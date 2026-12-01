@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+*.user
+.vs/
+
+# Local Python prototype of the same idea; not part of the C# project.
+script.py
+net-time.log
