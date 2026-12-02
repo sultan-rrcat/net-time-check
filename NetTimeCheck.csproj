@@ -24,6 +24,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <ItemGroup>
+  <!-- learn/ holds separate scratch projects; never compile them into the app. -->
+    <Compile Remove="learn\**" />
+  </ItemGroup>
+
   <!-- RULE: no <PackageReference> entries. The app must have zero dependencies. -->
 
 </Project>

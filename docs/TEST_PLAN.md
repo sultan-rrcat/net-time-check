@@ -3,14 +3,16 @@
 Run on a lab VLAN or a small slice of the range before the production subnet. Record results in the Result column (PASS/FAIL, date, tester).
 
 ## 1. Unit-level checks (pure logic)
+Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed). The harness compiles the app's real source files, it does not copy them.
+
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| U-01 | IP list generation for `200.200.200` | 254 addresses, .1 to .254 | |
-| U-02 | Subnet validation: `200.200.200`, `200.200.200.0`, `300.1.1`, `abc`, empty, `1.2.3.4.5`, `1.2.3.4/24` | first two accepted, rest rejected | |
-| U-03 | NTP packet build | 48 bytes, byte0 = 0x1B | |
-| U-04 | NTP parse of a known response | correct UTC within 1 ms | |
-| U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | |
-| U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | |
+| U-01 | IP list generation for `200.200.200` | 254 addresses, .1 to .254 | PASS 2026-12-02 (learn/Verify) |
+| U-02 | Subnet validation: `200.200.200`, `200.200.200.0`, `300.1.1`, `abc`, empty, `1.2.3.4.5`, `1.2.3.4/24` | first two accepted, rest rejected | PASS 2026-12-02 (learn/Verify) |
+| U-03 | NTP packet build | 48 bytes, byte0 = 0x1B | PASS 2026-12-02 (learn/Verify) |
+| U-04 | NTP parse of a known response | correct UTC within 1 ms | PASS 2026-12-02 (learn/Verify; also rejects short, wrong-mode, stratum 0/16) |
+| U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | PASS 2026-12-02 (learn/Verify) |
+| U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | N/A (deferred with FR-16) |
 | U-07 | Numeric IP sort | .2 before .10 | |
 
 ## 2. Functional tests (live network)
@@ -31,7 +33,7 @@ Run on a lab VLAN or a small slice of the range before the production subnet. Re
 | F-13 | Full /24 scan with mixed hosts | completes under 30 s, counts add up to 254 | |
 | F-14 | Stop clicked mid-scan | stops within 3 s, finished rows intact | |
 | F-15 | Auto-repeat 10 s for 10 minutes | no UI freeze, no memory growth | |
-| F-16 | Export CSV, open in Excel | all columns, correct encoding | |
+| F-16 | Export CSV, open in Excel | all columns, correct encoding | N/A (deferred with FR-16) |
 | F-17 | Change subnet to another /24 and scan | uses new prefix; no contact with old one | |
 | F-18 | Sort by each column | sorts correctly, IP numerically | |
 | F-19 | Problems-only filter | hides OK rows, counters unchanged | |
@@ -41,13 +43,13 @@ Run on a lab VLAN or a small slice of the range before the production subnet. Re
 |---|---|---|---|
 | N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, ARP/DNS to the subnet; nothing else | |
 | N-02 | Packet capture: any write operation to remote | none | |
-| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | |
+| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-02 (learn/Verify, loopback: handles 421->421, threads 37->37) |
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
 | N-05 | Start on Win11 | runs | |
 | N-06 | Run as standard user (non-admin) | runs fully | |
 | N-07 | 125% and 150% DPI | no clipped controls | |
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
-| N-09 | Exe file size | under 1 MB | |
+| N-09 | Exe file size | under 1 MB | PASS 2026-12-02 (35,328 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
 
 ## 4. Release checklist

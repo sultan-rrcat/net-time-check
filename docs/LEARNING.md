@@ -174,8 +174,8 @@ To create a *new* project rather than build this one, see
 | `src\RemoteTod.cs` | Calling a Windows API from C# (P/Invoke) |
 | `src\NtpClient.cs` | A network protocol implemented by hand (UDP) |
 | `src\HostResult.cs` | Modelling data; a status `enum` |
+| `src\SubnetInput.cs` | Validating user input, and pure functions that build the host list |
 | `src\DriftMath.cs` | Pure functions: no I/O, trivially checkable |
-| `src\CsvExporter.cs` | Text formatting, escaping, and a security detail |
 
 Suggested reading order for a newcomer:
 `Program.cs` -> `HostResult.cs` -> `PingProbe.cs` -> `DriftMath.cs` -> `Scanner.cs` ->
@@ -455,7 +455,7 @@ Do these in order. Each one is small, checkable, and teaches one .NET idea.
    `SemaphoreSlim`, `CancellationToken`, `Interlocked`, `BeginInvoke`.
 7. **Add a protocol.** Do `TcpProbe`, then `NtpClient`, then `RemoteTod`. Learn sockets,
    byte order, epochs, and P/Invoke.
-8. **Ship it.** Add `CsvExporter`, run `build.cmd`, record the hash, and walk
+8. **Ship it.** Run `build.cmd`, record the hash, and walk
    `docs/TEST_PLAN.md`. Learn what "done" means here.
 
 Two habits worth forming now:

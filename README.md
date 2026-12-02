@@ -11,8 +11,9 @@ Designed for **air-gapped, mission-critical networks**: read-only, no installati
 - Per host: ping RTT, device type (Windows / Other), remote time (UTC and local), drift in seconds, status.
 - Windows hosts: remote time via SMB (`NetRemoteTOD`, same API as `net time`).
 - Linux / network devices: remote time via NTP query (UDP 123) if the device answers.
-- Color-coded results, drift threshold, auto-repeat scan, CSV export.
+- Color-coded results, drift threshold, auto-repeat scan, single-host re-check (double-click), clipboard copy.
 - **Read-only:** never changes time or settings on any device.
+- No CSV export in this build; the app writes no files at all (see `docs/REQUIREMENTS.md`, "Open questions").
 
 ## Requirements (operator PC)
 - Windows 10 (1903+) or Windows 11 (older Windows 10 needs the .NET Framework 4.8 offline installer)
@@ -52,8 +53,8 @@ If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, 
 
 ## Usage
 1. Run `NetTimeCheck.exe`.
-2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval.
-3. Click **Scan**. Click **Stop** to cancel. Click **Export CSV** to save results.
+2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval. Hostname resolution is off by default, because it asks DNS and that can reach outside the scanned /24.
+3. Click **Scan**. Click **Stop** to cancel. Double-click a row to re-check one host; Ctrl+C copies selected rows.
 
 ### Status meanings
 | Status | Color | Meaning |
