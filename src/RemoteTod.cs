@@ -16,6 +16,7 @@ namespace NetTimeCheck
         public const int ErrorAccessDenied = 5;
 
         private const int TimeoutMs = 5000;
+        private const int CancelPollMs = 100;
         private const int ErrorSuccess = 0;
         private const int ErrorNetworkPathNotFound = 53;
         private const int ErrorRpcUnavailable = 1722;
@@ -64,8 +65,27 @@ namespace NetTimeCheck
         /// </summary>
         public static int Get(string ip, out DateTime utc, out int tzOffsetMinutes)
         {
+            return Get(ip, CancellationToken.None, out utc, out tzOffsetMinutes);
+        }
+
+        /// <summary>
+        /// Same as <see cref="Get(string, out DateTime, out int)"/>, but stops
+        /// waiting when the token is cancelled. The RPC call cannot be aborted, so
+        /// the worker is left to finish on its own and free its buffer.
+        /// </summary>
+        public static int Get(
+            string ip,
+            CancellationToken token,
+            out DateTime utc,
+            out int tzOffsetMinutes)
+        {
             utc = default(DateTime);
             tzOffsetMinutes = 0;
+
+            if (token.IsCancellationRequested)
+            {
+                return ErrorTimeout;
+            }
 
             int status = ErrorException;
             DateTime utcResult = default(DateTime);
@@ -109,7 +129,20 @@ namespace NetTimeCheck
             worker.IsBackground = true;
             worker.Start();
 
-            if (!worker.Join(TimeoutMs))
+            // Poll instead of one long Join so Stop costs at most one interval.
+            // A successful Join also provides the memory barrier for the fields.
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(TimeoutMs);
+            bool finished = false;
+            while (!finished && DateTime.UtcNow < deadline)
+            {
+                finished = worker.Join(CancelPollMs);
+                if (!finished && token.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+
+            if (!finished)
             {
                 // Do not Thread.Abort: the abandoned worker finishes (or not) on its
                 // own and still frees the buffer if the OS call ever returns.

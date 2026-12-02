@@ -13,7 +13,7 @@ Designed for **air-gapped, mission-critical networks**: read-only, no installati
 - Linux / network devices: remote time via NTP query (UDP 123) if the device answers.
 - Color-coded results, drift threshold, auto-repeat scan, single-host re-check (double-click), clipboard copy.
 - **Read-only:** never changes time or settings on any device.
-- No CSV export in this build; the app writes no files at all (see `docs/REQUIREMENTS.md`, "Open questions").
+- Writes a daily log under `%LOCALAPPDATA%\NetTimeCheck\logs`; **Show logs** opens it. No CSV export in this build (see `docs/REQUIREMENTS.md`, "Open questions").
 
 ## Requirements (operator PC)
 - Windows 10 (1903+) or Windows 11 (older Windows 10 needs the .NET Framework 4.8 offline installer)
@@ -53,8 +53,11 @@ If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, 
 
 ## Usage
 1. Run `NetTimeCheck.exe`.
-2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval. Hostname resolution is off by default, because it asks DNS and that can reach outside the scanned /24.
-3. Click **Scan**. Click **Stop** to cancel. Double-click a row to re-check one host; Ctrl+C copies selected rows.
+2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval.
+3. Click **Scan**. Click **Stop** to cancel. Double-click a row to re-check one host; Ctrl+C copies selected rows. **Show logs** opens today's log.
+
+### Logs
+Each run appends to `%LOCALAPPDATA%\NetTimeCheck\logs\log-yyyy-MM-dd.txt` (one file per day). It records app start, scan start/stop/complete with counters and duration, single-host re-checks, access-denied totals, and unexpected errors. It never records credentials, and nothing is written next to the exe.
 
 ### Status meanings
 | Status | Color | Meaning |

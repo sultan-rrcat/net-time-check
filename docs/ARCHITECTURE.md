@@ -20,13 +20,12 @@ DataGridView (254 rows)  +  status bar counters
 3b. !smbOpen:  NtpClient.Query(ip) -> utc, offset
 4. DriftMath.Compute(...)       -> driftSeconds
 5. Classify -> HostStatus, message
-6. Reverse DNS (optional, 1 s)
 ```
-Steps 1 and 2 can run concurrently. Every step is wrapped in try/catch and returns a result object; no exception escapes the worker.
+Steps 1 and 2 can run concurrently. Every step is wrapped in try/catch and returns a result object; no exception escapes the worker. The scan token is checked between steps, and ping, TCP and RemoteTOD also observe it while blocked (see the Stop notes below).
 
 ## 3. Components
 ### HostResult / HostStatus / DeviceKind
-Fields: `Ip, Hostname, Pingable, RttMs, Device, RemoteUtc (DateTime?), RemoteLocal (DateTime?), TzOffsetMinutes (int?), DriftSeconds (double?), Status, Message, CheckedAt`.
+Fields: `Ip, Pingable, RttMs, Device, RemoteUtc (DateTime?), RemoteLocal (DateTime?), TzOffsetMinutes (int?), DriftSeconds (double?), Status, Message, CheckedAt`.
 `HostStatus`: `Pending, Scanning, Ok, Drift, PingOnly, AccessDenied, Unreachable, Error`.
 `DeviceKind`: `Unknown, Windows, Other`. A new row starts as `Pending` / `Unknown` with the nullable fields unset.
 
@@ -34,10 +33,10 @@ Fields: `Ip, Hostname, Pingable, RttMs, Device, RemoteUtc (DateTime?), RemoteLoc
 `TryParse(text, out prefix)` accepts `a.b.c` or `a.b.c.0` (each octet 0-255, network octet must be 0) and returns the normalized `a.b.c`; everything else is rejected. `BuildAddresses(prefix)` returns `x.x.x.1` through `x.x.x.254` (254 entries) and throws `ArgumentException` for an invalid prefix. MainForm validates with `TryParse` before scanning, so no address outside the /24 can ever be built.
 
 ### PingProbe
-`TryPing(ip, out rttMs)`, 2 attempts of 1500 ms, best RTT kept. Never throws: `PingException` and all-failed attempts return `false`. Dispose the `Ping` object.
+`TryPing(ip, out rttMs)`, 2 attempts of 1500 ms, best RTT kept. Never throws: `PingException` and all-failed attempts return `false`. Dispose the `Ping` object. The overload taking a `CancellationToken` stops between attempts, so Stop costs at most one in-flight timeout.
 
 ### TcpProbe
-`IsOpen(ip, port)`, `TcpClient.BeginConnect` + `WaitOne(2000)`; close the client and the wait handle in `finally`. Refused/timeout/`SocketException` all mean closed. `SmbPort = 445` is the only port the app probes.
+`IsOpen(ip, port, token)`, `TcpClient.BeginConnect` + `WaitHandle.WaitAny(connect, token.WaitHandle, 2000)`; close the client and the wait handle in `finally`. A cancelled token aborts the pending connect immediately instead of waiting out the timeout. Refused/timeout/`SocketException` all mean closed. `SmbPort = 445` is the only port the app probes.
 
 ### RemoteTod (the `net time` equivalent)
 ```csharp
@@ -67,8 +66,8 @@ struct TIME_OF_DAY_INFO {
 - `tod_timezone` is minutes **west** of GMT: positive = west, negative = east. The app stores the negated value (minutes east), matching `TimeZoneInfo`. Resolved empirically 2026-12-02 on a UTC+05:30 host: `tod_timezone = -330`, `GetUtcOffset = +330`.
 - `tod_hours` / `tod_mins` / `tod_secs` are documented as the remote's local wall clock but returned UTC on the tested hosts. Never read them; derive local time as `utc + offset`.
 - Return codes: `0` OK; `5` access denied; `53` network path not found; `1722` RPC unavailable; others -> Error with the numeric code in Message.
-- **Hard timeout:** the API can block 20 s or more. Run it on a dedicated background thread and `Join(5000)`; if still running, abandon the thread (`IsBackground = true`) and report timeout. Do not call `Thread.Abort`.
-- Connecting by IP forces NTLM. If the domain blocks NTLM, valid users get error 5. Optional fallback (S-priority): resolve hostname via reverse DNS and retry with the name so Kerberos can be used.
+- **Hard timeout:** the API can block 20 s or more. Run it on a dedicated background thread and poll `Join(100)` up to 5000 ms; if still running, abandon the thread (`IsBackground = true`) and report timeout. Do not call `Thread.Abort`. The poll also checks the scan token, so a Stop does not wait the full 5 s.
+- Connecting by IP forces NTLM. If the domain blocks NTLM, valid users get error 5; that is reported as ACCESS DENIED, with a count in the scan log.
 
 ### NtpClient
 Hand-written NTPv3 client, no library.
@@ -87,22 +86,23 @@ drift = remoteUtc - local                (seconds, + means remote is ahead)
 For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them testable. `IsAboveThreshold(drift, threshold)` gives the FR-10 decision (absolute value) so the UI never re-implements it.
 
 ### Scanner
-- One instance per scan: `new Scanner(addresses, threshold, resolveHostnames, onResult, onFinished)` then `Start()`. A stopped scan's workers unwind on their own while the next scan uses a fresh instance, so Stop never blocks a restart.
+- One instance per scan: `new Scanner(addresses, threshold, onResult, onFinished)` then `Start()`. A stopped scan's workers unwind on their own while the next scan uses a fresh instance, so Stop never blocks a restart.
 - Inputs are explicit addresses from `SubnetInput.BuildAddresses`, which also lets the double-click re-check scan a single host.
-- `ThreadPool.QueueUserWorkItem` per host gated by `SemaphoreSlim(64)`. The token is checked before ping, before the TCP probe, and before publishing; a cancelled host returns no result.
-- Stop cancels queued workers at once and the UI ignores in-flight results by sequence number. In-flight probes still finish under their own timeouts (ping at most 3 s, RemoteTOD at most 5 s); the UI does not wait for them.
+- `ThreadPool.QueueUserWorkItem` per host gated by `SemaphoreSlim(64)`. The token is checked before ping, after ping, before the TCP probe, before the time query, and before publishing; a cancelled host returns no result.
+- Stop cancels queued workers at once and the UI ignores in-flight results by sequence number. In-flight calls are token-aware: the TCP wait aborts immediately, ping stops between attempts, and the RemoteTOD poll returns within 100 ms. The slowest in-flight call is a 2 s NTP receive, so a stopped scan settles in about 1-2 s (measured).
 - Auto-repeat: the 1 s UI timer starts a new scan only when no scan is running and the chosen interval has elapsed. An invalid subnet turns auto-repeat off instead of popping a timer-driven dialog.
 - Publishes `HostResult` to the UI via `BeginInvoke`; guards for form disposed. One host's exception becomes that row's ERROR, never a scan failure.
-- Reverse DNS is opt-in (`_resolveHostnames`, default off) and runs on a task with a 1 s wait; any failure yields an empty hostname.
+- Access-denied results are counted (`Interlocked`) and written as one summary line at the end of the scan, not one line per host: a subnet where SMB answers but time queries are denied would otherwise produce up to 254 file appends, and the grid already shows each host's message.
 
 ### MainForm
 - Built from a `TableLayoutPanel` (toolbar, header clock, grid, status strip), so resizing and DPI scaling are deterministic; no absolute positions.
-- Top panel: subnet textbox (default `200.200.200`), threshold numeric (0-3600), Scan/Stop, reverse DNS opt-in, auto-repeat checkbox + interval (min 10 s), problems-only checkbox.
+- Top panel: subnet textbox (default `200.200.200`), threshold numeric (0-3600), Scan/Stop/Show logs, auto-repeat checkbox + interval (min 10 s), problems-only checkbox.
 - Header labels: operator local time, UTC, timezone (1 s Timer).
 - `DataGridView`: read-only, `DoubleBuffered = true` (set via reflection on the control's protected property), virtual mode not required for 254 rows, `AllowUserToAddRows = false`. Show mode with fill weights.
 - The 254 rows are created once and looked up by IP, never by row index, because sorting reorders them. A `SortCompare` handler sorts IPs numerically (not lexically) and RTT/drift numerically.
 - Row colors set in one `StatusColor(status)`; status text in one `StatusText(status)`.
 - Double-click re-checks one host through the same Scanner with a one-element address list; Ctrl+C copies selected rows as TSV.
+- **Show logs** opens `Logger.CurrentLogPath` through `Process.Start` with `UseShellExecute = true`. If the file does not exist yet it shows an informational dialog with the path; a `Win32Exception` (no .txt association) becomes an error dialog instead of a crash.
 - Status strip with counters, progress (n of 254) and duration.
 
 ### Program
@@ -110,15 +110,21 @@ For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them t
 - Runtime check: read registry `HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full\Release`; if < 528040 (4.8), show a MessageBox and exit.
 - Global handlers `Application.ThreadException` and `AppDomain.UnhandledException`: show a message, never silently die.
 
+### Logger
+- Static, thread-safe, one file per day: `%LOCALAPPDATA%\NetTimeCheck\logs\log-yyyy-MM-dd.txt`. Nothing is ever written next to the exe, so the app stays a single deployable file.
+- `Info` / `Warn` / `Error` prefix each line with local time and level. `Error(message, Exception)` appends the exception text; it never logs credentials.
+- Every write takes a private lock, creates the folder if needed, and appends with `File.AppendAllText`. `IOException`, `UnauthorizedAccessException` and `SecurityException` are swallowed on purpose: a full or read-only disk must never break a scan.
+- Logged events: app start (version, OS, .NET, timezone), scan start, stop and completion (counters, duration), single-host re-check, access-denied totals, worker failures, and UI/unhandled exceptions.
+
 ### CsvExporter (deferred)
-CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open questions"). The app writes no files. If it is reinstated: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix `'` for cells starting with `=`, `+`, `-`, `@`.
+CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open questions"). The only file the app writes is its log under `%LOCALAPPDATA%`. If CSV is reinstated: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix `'` for cells starting with `=`, `+`, `-`, `@`.
 
 ## 4. Threading rules
 - Only the UI thread touches controls.
 - Shared counters use `Interlocked`.
 - Worker threads never throw to the pool; top-level try/catch in each work item.
 - On Stop: set a volatile flag, release waiting workers, do not abort threads.
-- `Thread` is not `IDisposable`; its OS handle is released by the finalizer. Handle counts therefore settle after a GC rather than immediately. Measured over 50 scans the process is flat (421 -> 421 handles, 37 -> 37 threads after warm-up).
+- `Thread` is not `IDisposable`; its OS handle is released by the finalizer. Handle counts therefore settle after a GC rather than immediately. Measured over 100 scans: 420 -> 440 handles, threads flat; a separate 400-scan run plateaus at +22 handles from scan 200 onward, so the growth is bounded warm-up, not a leak.
 
 ## 5. Performance budget
 254 hosts, concurrency 64, worst case per dead host ~ 1.5 s x 2 pings + 2 s TCP/NTP = about 5 s. Four waves give a worst case of about 20 s. Typical scans with mostly live hosts finish in a few seconds.

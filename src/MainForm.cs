@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -24,7 +26,6 @@ namespace NetTimeCheck
         private const int ClockIntervalMs = 1000;
 
         private const string ColIp = "ip";
-        private const string ColHostname = "hostname";
         private const string ColPing = "ping";
         private const string ColRtt = "rtt";
         private const string ColType = "type";
@@ -37,12 +38,12 @@ namespace NetTimeCheck
 
         private readonly TextBox _subnetBox = new TextBox();
         private readonly NumericUpDown _thresholdBox = new NumericUpDown();
-        private readonly CheckBox _resolveBox = new CheckBox();
         private readonly CheckBox _autoRepeatBox = new CheckBox();
         private readonly NumericUpDown _intervalBox = new NumericUpDown();
         private readonly CheckBox _problemsOnlyBox = new CheckBox();
         private readonly Button _scanButton = new Button();
         private readonly Button _stopButton = new Button();
+        private readonly Button _logsButton = new Button();
 
         private readonly Label _localClock = new Label();
         private readonly Label _utcClock = new Label();
@@ -106,7 +107,6 @@ namespace NetTimeCheck
             EnableDoubleBuffer(_grid);
 
             _grid.Columns.Add(MakeColumn(ColIp, "IP", 90));
-            _grid.Columns.Add(MakeColumn(ColHostname, "Hostname", 110));
             _grid.Columns.Add(MakeColumn(ColPing, "Ping", 50));
             _grid.Columns.Add(MakeColumn(ColRtt, "RTT (ms)", 60));
             _grid.Columns.Add(MakeColumn(ColType, "Type", 70));
@@ -182,14 +182,13 @@ namespace NetTimeCheck
             _stopButton.Text = "Stop";
             _stopButton.AutoSize = true;
             _stopButton.Enabled = false;
-            _stopButton.Margin = new Padding(0, 3, 14, 3);
+            _stopButton.Margin = new Padding(0, 3, 6, 3);
             bar.Controls.Add(_stopButton);
 
-            _resolveBox.Text = "Resolve hostnames (DNS)";
-            _resolveBox.AutoSize = true;
-            _resolveBox.Checked = false;
-            _resolveBox.Margin = new Padding(3, 9, 10, 3);
-            bar.Controls.Add(_resolveBox);
+            _logsButton.Text = "Show logs";
+            _logsButton.AutoSize = true;
+            _logsButton.Margin = new Padding(0, 3, 14, 3);
+            bar.Controls.Add(_logsButton);
 
             _autoRepeatBox.Text = "Auto-repeat every";
             _autoRepeatBox.AutoSize = true;
@@ -276,6 +275,7 @@ namespace NetTimeCheck
         {
             _scanButton.Click += OnScanClick;
             _stopButton.Click += OnStopClick;
+            _logsButton.Click += OnShowLogsClick;
             _grid.SortCompare += OnSortCompare;
             _grid.CellDoubleClick += OnCellDoubleClick;
             _grid.KeyDown += OnGridKeyDown;
@@ -292,6 +292,37 @@ namespace NetTimeCheck
         private void OnStopClick(object sender, EventArgs e)
         {
             StopScan();
+        }
+
+        /// <summary>Opens today's log file in the operator's default text editor.</summary>
+        private void OnShowLogsClick(object sender, EventArgs e)
+        {
+            string path = Logger.CurrentLogPath;
+
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    MessageBox.Show(
+                        this,
+                        "No log has been written yet." + Environment.NewLine + path,
+                        "Show logs",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    return;
+                }
+
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch (Win32Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    "Could not open the log file: " + ex.Message,
+                    "Show logs",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
 
         private void StartScan()
@@ -316,6 +347,8 @@ namespace NetTimeCheck
             }
 
             PrepareRows(prefix, HostStatus.Scanning);
+            Logger.Info("Scan started for " + prefix
+                + ", threshold " + (int)_thresholdBox.Value + " s");
             BeginScan(SubnetInput.BuildAddresses(prefix), "Scanning...");
         }
 
@@ -333,7 +366,6 @@ namespace NetTimeCheck
             Scanner scanner = new Scanner(
                 addresses,
                 (int)_thresholdBox.Value,
-                _resolveBox.Checked,
                 result => PostResult(sequence, result),
                 () => PostFinished(sequence));
             _scanner = scanner;
@@ -358,6 +390,7 @@ namespace NetTimeCheck
             _scanWatch.Stop();
             _autoRepeatBox.Checked = false;
             _lastFinishedUtc = DateTime.UtcNow;
+            Logger.Info("Scan stopped by user");
 
             MarkUnfinishedRowsStopped();
             SetScanningUi(false);
@@ -416,6 +449,9 @@ namespace NetTimeCheck
             UpdateCounters();
             UpdateDuration();
             _stateLabel.Text = "Scan complete";
+            Logger.Info("Scan complete in "
+                + _scanWatch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)
+                + " s: " + _countsLabel.Text);
         }
 
         private void ApplyResult(HostResult result)
@@ -480,7 +516,6 @@ namespace NetTimeCheck
                 && result.Status != HostStatus.Scanning;
 
             row.Cells[ColIp].Value = result.Ip;
-            row.Cells[ColHostname].Value = result.Hostname;
             row.Cells[ColPing].Value = measured ? (result.Pingable ? "Yes" : "No") : string.Empty;
             row.Cells[ColRtt].Value = measured && result.RttMs.HasValue
                 ? result.RttMs.Value.ToString(CultureInfo.InvariantCulture)
@@ -541,6 +576,7 @@ namespace NetTimeCheck
             result.Message = string.Empty;
             RenderRow(_rowsByIp[result.Ip], result);
             UpdateCounters();
+            Logger.Info("Re-check started for " + result.Ip);
 
             BeginScan(new[] { result.Ip }, "Re-checking " + result.Ip);
         }
@@ -726,7 +762,6 @@ namespace NetTimeCheck
             _stopButton.Enabled = scanning;
             _subnetBox.Enabled = !scanning;
             _thresholdBox.Enabled = !scanning;
-            _resolveBox.Enabled = !scanning;
             _autoRepeatBox.Enabled = !scanning;
             _intervalBox.Enabled = !scanning && _autoRepeatBox.Checked;
         }

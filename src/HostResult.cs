@@ -31,14 +31,12 @@ namespace NetTimeCheck
         public HostResult(string ip)
         {
             Ip = ip;
-            Hostname = string.Empty;
             Message = string.Empty;
             Status = HostStatus.Pending;
             Device = DeviceKind.Unknown;
         }
 
         public string Ip { get; set; }
-        public string Hostname { get; set; }
         public bool Pingable { get; set; }
         public int? RttMs { get; set; }
         public DeviceKind Device { get; set; }

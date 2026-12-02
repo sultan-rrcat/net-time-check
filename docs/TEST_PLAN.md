@@ -14,6 +14,7 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | PASS 2026-12-02 (learn/Verify) |
 | U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | N/A (deferred with FR-16) |
 | U-07 | Numeric IP sort | .2 before .10 | |
+| U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%`, not next to the exe, `log-yyyy-MM-dd.txt` | PASS 2026-12-02 (learn/Verify) |
 
 ## 2. Functional tests (live network)
 | ID | Scenario | Expected | Result |
@@ -37,25 +38,26 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | F-17 | Change subnet to another /24 and scan | uses new prefix; no contact with old one | |
 | F-18 | Sort by each column | sorts correctly, IP numerically | |
 | F-19 | Problems-only filter | hides OK rows, counters unchanged | |
+| F-20 | Click **Show logs** after a scan | today's log opens; contains start/stop/complete lines; no file next to the exe | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, ARP/DNS to the subnet; nothing else | |
+| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, and ARP inside the subnet; no DNS, nothing outside it | |
 | N-02 | Packet capture: any write operation to remote | none | |
-| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-02 (learn/Verify, loopback: handles 421->421, threads 37->37) |
+| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-02 (learn/Verify, loopback: 100 scans 420->440 handles, threads flat; 400-scan run plateaus at +22) |
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
 | N-05 | Start on Win11 | runs | |
 | N-06 | Run as standard user (non-admin) | runs fully | |
 | N-07 | 125% and 150% DPI | no clipped controls | |
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
-| N-09 | Exe file size | under 1 MB | PASS 2026-12-02 (35,328 bytes) |
+| N-09 | Exe file size | under 1 MB | PASS 2026-12-02 (37,376 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
 
 ## 4. Release checklist
 - [ ] `build.cmd` zero warnings
 - [ ] All tests above PASS or have a documented waiver
-- [ ] SHA-256 recorded: `________________`
+- [ ] SHA-256 recorded: `67922C241660C9450D6181F40CE86EBE32FEC7D076F5E895C1D71F202F61BF74`
 - [ ] Version in title bar matches release notes
 - [ ] Tested on a PC with only .NET Framework 4.8 (not 4.8.1)
 - [ ] Source and docs archived with the release

@@ -10,7 +10,7 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 2. **Language features:** modern C# up to 10 is allowed (string interpolation, `?.`, `??`, expression-bodied members, `out var`, tuples, pattern matching, `async/await`). **Do NOT use** features that need runtime support missing from .NET Framework: `Index`/`Range` (`^1`, `..`), `record` types, `init` accessors, default interface members, `System.Text.Json`, `Span<T>`-centric code. Nullable reference types are disabled; implicit usings are disabled (write explicit `using`s).
 3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files of the shipped app are `NetTimeCheck.csproj` and `app.manifest`; `learn/` scratch projects are separate and are never part of the release.
 4. **Zero dependencies.** No `<PackageReference>`, no third-party DLLs, no ILMerge/Costura, no downloaded resources. Only the framework assemblies (`System`, `System.Core`, `System.Windows.Forms`, `System.Drawing`).
-5. **Single output file:** `dist\NetTimeCheck.exe`. No config file, no registry writes, and no files written next to the exe at all (CSV export is deferred; see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
+5. **Single output file:** `dist\NetTimeCheck.exe`. No config file, no registry writes, and no files written next to the exe. The only file the app writes is its daily log under `%LOCALAPPDATA%\NetTimeCheck\logs` (CSV export is deferred; see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
 6. **Target runtime: .NET Framework 4.8** (built into Windows 10 1903+ and Windows 11). The `net48` targeting pack enforces this at compile time; do not reference anything newer.
 7. **Read-only tool.** It must never set, sync, or modify the time or any setting on any remote device. No `net time /set`, no NTP server mode, no writes of any kind to remote hosts.
 8. **Air-gapped safe.** No outbound connections except to addresses inside the configured /24 (ICMP, TCP 445, UDP 123). No telemetry, no update checks, no external DNS, no remote resources.
@@ -54,6 +54,7 @@ src/NtpClient.cs      hand-written NTP v3 client (UDP 123)
 src/HostResult.cs     result model + status enum
 src/SubnetInput.cs    subnet textbox validation + host address list (pure)
 src/DriftMath.cs      drift calculation (pure)
+src/Logger.cs         daily log under %LOCALAPPDATA%, never next to the exe
 ```
 One class per file. Namespace `NetTimeCheck`.
 
@@ -84,6 +85,6 @@ One class per file. Namespace `NetTimeCheck`.
 - [ ] No hardcoded credentials; uses the current Windows logon only.
 - [ ] No addresses outside the configured /24 are contacted.
 - [ ] Input (subnet textbox) is validated: exactly three octets 0-255, or a full `a.b.c.0` form; reject everything else.
-- [ ] No file is written by the app (CSV export is deferred; see `docs/REQUIREMENTS.md`).
+- [ ] No file is written by the app except the local log under `%LOCALAPPDATA%`; nothing next to the exe (CSV export is deferred; see `docs/REQUIREMENTS.md`).
 - [ ] No `PackageReference` in `NetTimeCheck.csproj`.
-- [ ] No sensitive data in logs (there are no logs by default).
+- [ ] No sensitive data in logs: no credentials, tokens, or remote file contents; log lines are app events and error messages only.

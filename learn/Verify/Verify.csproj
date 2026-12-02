@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <!-- Links, not copies: the harness compiles the app's real source files.
-         Only pure logic and probes belong here; never MainForm/Program. -->
+         Only pure logic, probes, and the logger belong here; never MainForm/Program. -->
     <Compile Include="..\..\src\HostResult.cs" Link="src\HostResult.cs" />
     <Compile Include="..\..\src\SubnetInput.cs" Link="src\SubnetInput.cs" />
     <Compile Include="..\..\src\DriftMath.cs" Link="src\DriftMath.cs" />
@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\RemoteTod.cs" Link="src\RemoteTod.cs" />
     <Compile Include="..\..\src\NtpClient.cs" Link="src\NtpClient.cs" />
     <Compile Include="..\..\src\Scanner.cs" Link="src\Scanner.cs" />
+    <Compile Include="..\..\src\Logger.cs" Link="src\Logger.cs" />
   </ItemGroup>
 
 </Project>

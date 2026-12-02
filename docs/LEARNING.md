@@ -176,6 +176,7 @@ To create a *new* project rather than build this one, see
 | `src\HostResult.cs` | Modelling data; a status `enum` |
 | `src\SubnetInput.cs` | Validating user input, and pure functions that build the host list |
 | `src\DriftMath.cs` | Pure functions: no I/O, trivially checkable |
+| `src\Logger.cs` | File I/O that must never break the app, and where app data belongs |
 
 Suggested reading order for a newcomer:
 `Program.cs` -> `HostResult.cs` -> `PingProbe.cs` -> `DriftMath.cs` -> `Scanner.cs` ->

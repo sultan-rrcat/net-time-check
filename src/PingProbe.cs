@@ -1,4 +1,5 @@
 using System.Net.NetworkInformation;
+using System.Threading;
 
 namespace NetTimeCheck
 {
@@ -13,6 +14,15 @@ namespace NetTimeCheck
 
         public static bool TryPing(string ip, out int rttMs)
         {
+            return TryPing(ip, CancellationToken.None, out rttMs);
+        }
+
+        /// <summary>
+        /// Stops between attempts when cancelled, so a Stop costs at most one
+        /// in-flight timeout (1500 ms) instead of two.
+        /// </summary>
+        public static bool TryPing(string ip, CancellationToken token, out int rttMs)
+        {
             rttMs = 0;
             int bestMs = int.MaxValue;
 
@@ -20,7 +30,7 @@ namespace NetTimeCheck
             {
                 using (Ping ping = new Ping())
                 {
-                    for (int attempt = 0; attempt < Attempts; attempt++)
+                    for (int attempt = 0; attempt < Attempts && !token.IsCancellationRequested; attempt++)
                     {
                         PingReply reply = ping.Send(ip, TimeoutMs);
                         if (reply != null

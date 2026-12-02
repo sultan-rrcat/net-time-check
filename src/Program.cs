@@ -30,6 +30,12 @@ namespace NetTimeCheck
             Application.ThreadException += OnThreadException;
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
+            Logger.Info("NetTimeCheck v" + typeof(Program).Assembly.GetName().Version.ToString(3)
+                + " started; OS " + Environment.OSVersion.VersionString
+                + "; CLR " + Environment.Version
+                + "; framework release " + ReadFrameworkRelease()
+                + "; timezone " + TimeZoneInfo.Local.Id);
+
             Application.Run(new MainForm());
         }
 
@@ -43,7 +49,8 @@ namespace NetTimeCheck
                     return release is int && (int)release >= Framework48Release;
                 }
             }
-            catch (System.Security.SecurityException)
+            catch (Exception ex) when (
+                ex is System.Security.SecurityException || ex is UnauthorizedAccessException)
             {
                 // Policy blocks the registry read; let the loader decide instead of
                 // refusing to start on a machine that may well have 4.8.
@@ -51,13 +58,36 @@ namespace NetTimeCheck
             }
         }
 
+        /// <summary>
+        /// The .NET Framework 4.x release number (for example 533320). Logged
+        /// instead of Environment.Version, which only reports the CLR 4.0 build.
+        /// </summary>
+        private static string ReadFrameworkRelease()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(FrameworkKey))
+                {
+                    object release = key == null ? null : key.GetValue("Release");
+                    return release == null ? "unknown" : release.ToString();
+                }
+            }
+            catch (Exception ex) when (
+                ex is System.Security.SecurityException || ex is UnauthorizedAccessException)
+            {
+                return "unknown";
+            }
+        }
+
         private static void OnThreadException(object sender, System.Threading.ThreadExceptionEventArgs e)
         {
+            Logger.Error("UI thread exception", e.Exception);
             ShowError(e.Exception);
         }
 
         private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
+            Logger.Error("Unhandled exception", e.ExceptionObject as Exception);
             ShowError(e.ExceptionObject as Exception);
         }
 

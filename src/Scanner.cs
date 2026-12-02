@@ -1,7 +1,5 @@
 using System;
-using System.Net;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace NetTimeCheck
 {
@@ -13,11 +11,9 @@ namespace NetTimeCheck
     public sealed class Scanner
     {
         private const int DefaultConcurrency = 64;
-        private const int HostnameTimeoutMs = 1000;
 
         private readonly string[] _addresses;
         private readonly int _thresholdSeconds;
-        private readonly bool _resolveHostnames;
         private readonly Action<HostResult> _onResult;
         private readonly Action _onFinished;
         private readonly SemaphoreSlim _gate =
@@ -28,17 +24,16 @@ namespace NetTimeCheck
         private int _remaining;
         private int _started;
         private int _finished;
+        private int _accessDenied;
 
         public Scanner(
             string[] addresses,
             int thresholdSeconds,
-            bool resolveHostnames,
             Action<HostResult> onResult,
             Action onFinished)
         {
             _addresses = addresses;
             _thresholdSeconds = thresholdSeconds;
-            _resolveHostnames = resolveHostnames;
             _onResult = onResult;
             _onFinished = onFinished;
             _remaining = addresses.Length;
@@ -116,6 +111,8 @@ namespace NetTimeCheck
 
         private void ReportFailure(string ip, Exception ex)
         {
+            Logger.Error("Unexpected failure for " + ip, ex);
+
             if (_cancellation.IsCancellationRequested)
             {
                 return;
@@ -140,7 +137,7 @@ namespace NetTimeCheck
                 return null;
             }
 
-            bool pingable = PingProbe.TryPing(ip, out int rtt);
+            bool pingable = PingProbe.TryPing(ip, token, out int rtt);
             result.Pingable = pingable;
             if (pingable)
             {
@@ -152,12 +149,17 @@ namespace NetTimeCheck
                 return null;
             }
 
-            bool smbOpen = TcpProbe.IsOpen(ip, TcpProbe.SmbPort);
+            bool smbOpen = TcpProbe.IsOpen(ip, TcpProbe.SmbPort, token);
             result.Device = smbOpen ? DeviceKind.Windows : DeviceKind.Other;
+
+            if (token.IsCancellationRequested)
+            {
+                return null;
+            }
 
             if (smbOpen)
             {
-                QueryTod(result);
+                QueryTod(result, token);
             }
             else
             {
@@ -170,19 +172,14 @@ namespace NetTimeCheck
                 result.Device = DeviceKind.Unknown;
             }
 
-            if (_resolveHostnames && (result.Pingable || result.RemoteUtc.HasValue))
-            {
-                result.Hostname = TryResolveHostname(ip);
-            }
-
             result.CheckedAt = DateTime.Now;
             return result;
         }
 
-        private void QueryTod(HostResult result)
+        private void QueryTod(HostResult result, CancellationToken token)
         {
             DateTime t1 = DateTime.UtcNow;
-            int code = RemoteTod.Get(result.Ip, out DateTime remoteUtc, out int tzOffsetMinutes);
+            int code = RemoteTod.Get(result.Ip, token, out DateTime remoteUtc, out int tzOffsetMinutes);
             DateTime t4 = DateTime.UtcNow;
 
             if (code != 0)
@@ -191,6 +188,15 @@ namespace NetTimeCheck
                     ? HostStatus.AccessDenied
                     : HostStatus.Error;
                 result.Message = RemoteTod.DescribeError(code);
+
+                // One line per host would mean up to 254 file writes on a subnet
+                // where SMB answers but time queries are denied; the scan summary
+                // reports the total instead.
+                if (result.Status == HostStatus.AccessDenied)
+                {
+                    Interlocked.Increment(ref _accessDenied);
+                }
+
                 return;
             }
 
@@ -235,32 +241,20 @@ namespace NetTimeCheck
                 : HostStatus.Ok;
         }
 
-        /// <summary>Reverse DNS with a hard timeout; empty on any failure.</summary>
-        private static string TryResolveHostname(string ip)
-        {
-            try
-            {
-                Task<string> lookup = Task.Factory.StartNew(() => Dns.GetHostEntry(ip).HostName);
-                lookup.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-
-                if (!lookup.Wait(HostnameTimeoutMs))
-                {
-                    return string.Empty;
-                }
-
-                return lookup.Result ?? string.Empty;
-            }
-            catch (AggregateException)
-            {
-                return string.Empty;
-            }
-        }
-
         private void Complete()
         {
             if (Interlocked.Exchange(ref _finished, 1) != 0)
             {
                 return;
+            }
+
+            int denied = Interlocked.CompareExchange(ref _accessDenied, 0, 0);
+            if (denied > 0 && !_cancellation.IsCancellationRequested)
+            {
+                Logger.Warn(string.Format(
+                    "Scan of {0} hosts: {1} access denied by NetRemoteTOD",
+                    _addresses.Length,
+                    denied));
             }
 
             _gate.Dispose();

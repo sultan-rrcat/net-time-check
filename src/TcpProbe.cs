@@ -16,15 +16,33 @@ namespace NetTimeCheck
 
         public static bool IsOpen(string ip, int port)
         {
+            return IsOpen(ip, port, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Waits on the connect and the token together, so Stop aborts a pending
+        /// connect immediately instead of waiting out the 2 s timeout.
+        /// </summary>
+        public static bool IsOpen(string ip, int port, CancellationToken token)
+        {
             TcpClient client = new TcpClient();
             IAsyncResult pending = null;
             WaitHandle handle = null;
             try
             {
+                if (token.IsCancellationRequested)
+                {
+                    return false;
+                }
+
                 pending = client.BeginConnect(ip, port, null, null);
                 handle = pending.AsyncWaitHandle;
 
-                if (!handle.WaitOne(ConnectTimeoutMs))
+                int signalled = WaitHandle.WaitAny(
+                    new[] { handle, token.WaitHandle },
+                    ConnectTimeoutMs);
+
+                if (signalled != 0)
                 {
                     return false;
                 }
