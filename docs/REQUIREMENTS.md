@@ -26,20 +26,21 @@ Operators of an air-gapped, mission-critical LAN need a fast way to confirm whic
 | FR-04 | M | For Windows hosts retrieve remote time with `NetRemoteTOD` (`netapi32.dll`). Return UTC time and the host's timezone offset. Hard timeout 5 s. |
 | FR-05 | M | For Other hosts that did not answer SMB, send an NTP v3 client request to UDP 123 (2000 ms timeout). If answered, use the transmit timestamp as the remote time. |
 | FR-06 | M | Compute drift in seconds = remote UTC - local UTC, corrected by half the measured round trip. Show with sign (+ = remote ahead). |
-| FR-07 | M | Display results in a grid with columns: IP, Ping, RTT (ms), Type, Remote Time (local), Remote Time (UTC), Drift (s), Status, Message, Last Checked. |
+| FR-07 | M | Display results in a grid with columns: IP, Ping, Hostname, Type, Remote Time (local), Remote Time (UTC), Drift (s), Status, Message, Last Checked. The Ping column merges reachability and RTT: `Online (n ms)` or `Offline`; blank until measured. |
 | FR-08 | M | Grid has 254 pre-created rows (one per host) updated live as each host completes. Sort by clicking any column header. |
-| FR-09 | M | Status values and colors: OK (green), DRIFT (amber), PING ONLY (grey), ACCESS DENIED (orange), UNREACHABLE (red), ERROR (red), PENDING/SCANNING (white). |
+| FR-09 | M | Status values and light colors: OK (green), DRIFT (red), PING ONLY / ACCESS DENIED / ERROR (yellow), UNREACHABLE (grey), PENDING/SCANNING (white). Rule: online + on time = green; online + out of sync = red; online + no time source = yellow; offline = grey. |
 | FR-10 | M | Drift threshold in seconds (default 5, range 0-3600). Drift above threshold gives status DRIFT. |
 | FR-11 | M | Buttons: **Scan**, **Stop**, **Show logs**. Stop cancels pending work within 3 s. (Export CSV deferred; see "Open questions".) |
 | FR-12 | M | Show operator PC local time, UTC, and timezone in the header, updated every second. |
 | FR-13 | M | Status bar: total / alive / OK / drift / ping only / unreachable counts, scan duration, and progress (n of 254). |
 | FR-14 | S | Auto-repeat option: re-scan every N seconds (min 10, default off). |
-| FR-15 | — | **Removed** (operator decision 2026-12-02): reverse DNS hostname lookup. The grid and the model no longer carry a hostname. |
+| FR-15 | — | **Removed** (operator decision 2026-12-02): reverse DNS hostname lookup. The Hostname column is operator-entered only (FR-21); nothing is resolved on the network. |
 | FR-16 | — | **Deferred** (operator decision 2026-12-02): Export CSV (UTF-8 with BOM) via Save dialog; all grid columns plus scan timestamp. |
 | FR-17 | S | Filter box / checkbox: "show problems only" (anything not OK). |
 | FR-18 | C | Double-click a row to re-check only that host. |
 | FR-19 | C | Copy selected rows to clipboard (tab-separated). |
 | FR-20 | M | **Show logs** button opens today's log file in the default text editor. If no log exists yet, explain where it will be written. |
+| FR-21 | M | Hostname column is editable (double-click the cell). Each edit is saved immediately to `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`, one `ip=hostname` line per host. The file is the source of truth: it is loaded at startup and repopulates the grid, and hand-edited entries take effect on the next run. Blank lines and `#` comments are ignored; an invalid IP or empty name is skipped; a repeated IP keeps the last line. |
 
 ## 4. Status decision logic
 ```
@@ -69,7 +70,7 @@ yes           no             -> NTP; answer -> OK/DRIFT; none -> PING ONLY
 | SEC-01 | M | Strictly read-only toward all remote hosts. |
 | SEC-02 | M | Uses the current user's Windows token; never stores or prompts for credentials. |
 | SEC-03 | M | Subnet input validated; scanning restricted to one /24 at a time. |
-| SEC-04 | M | No telemetry and no files written next to the exe. The only file the app writes is its own daily log under `%LOCALAPPDATA%\NetTimeCheck\logs`; it contains no credentials. |
+| SEC-04 | M | No telemetry and no files written next to the exe. The app writes only its own daily log under `%LOCALAPPDATA%\NetTimeCheck\logs` and the operator hostname list at `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt` (replaced atomically through a temporary file in the same folder); neither contains credentials. |
 | SEC-05 | — | **Deferred** with FR-16: CSV cell sanitizing against formula injection. |
 | SEC-06 | S | Concurrency capped (default 64, max 128) to avoid flooding the network. |
 
@@ -85,11 +86,13 @@ Setting or syncing time; SNMP; WMI/WinRM; multi-subnet or CIDR larger than /24; 
 - AC-6: Stop button halts the scan within 3 s and leaves completed rows intact.
 - AC-7: Deferred with FR-16; this build has no CSV export.
 - AC-8: **Show logs** opens the current daily log; the log lives under `%LOCALAPPDATA%`, never next to the exe.
+- AC-9: A hostname typed into the grid is still shown after closing and restarting the app; a hand-edited `hostnames.txt` repopulates the grid at startup.
 
 ## 9. Open questions (agent: append decisions here)
 - Should .255 be scanned? **Decision:** no, .1-.254 only.
 - Show local timezone abbreviation of remote hosts? **Decision:** show UTC offset (e.g. UTC+05:30).
 - Reverse DNS hostname lookup? **Decision (2026-12-02):** removed at the operator's request. It was opt-in because a PTR lookup can leave the scanned /24 (it asks the configured DNS server), which would break NFR-03; the feature is gone rather than kept disabled.
+- Hostname persistence? **Decision (2026-12-08):** operator-entered names live in `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt` (`ip=hostname`, UTF-8 without BOM, `#` comments allowed). The file is the source of truth, loaded at startup and rewritten atomically after every edit. It is not stored next to the exe because the exe may be on read-only media and the app must stay a single deployable file.
 - NTP has no timezone field. **Decision:** "Remote Time (local)" stays blank for hosts whose time came from NTP; the UTC column is always filled.
 - Remote time resolution from `NetRemoteTOD` is one second, so a correct host can show +/-1 s drift. **Decision:** accepted; the default threshold is 5 s.
-- CSV export? **Decision (2026-12-02):** deferred at the operator's request; this build writes only its own log. If it is reinstated, FR-16, SEC-05, AC-7 and TEST_PLAN U-06/F-16 apply again: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix cells starting with `= + - @` with `'`.
+- CSV export? **Decision (2026-12-02):** deferred at the operator's request; this build writes only its own log and the hostname list. If it is reinstated, FR-16, SEC-05, AC-7 and TEST_PLAN U-06/F-16 apply again: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix cells starting with `= + - @` with `'`.

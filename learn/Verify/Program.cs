@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -32,6 +33,7 @@ namespace NetTimeCheck.Verify
             CheckDriftMath();
             CheckHostResultDefaults();
             CheckLoggerPath();
+            CheckHostNameStore();
             CheckPingLoopback();
             CheckPingDeadHost();
             CheckTcpClosedPort();
@@ -129,6 +131,56 @@ namespace NetTimeCheck.Verify
                 Path.GetFileName(path).StartsWith("log-", StringComparison.Ordinal));
 
             Console.WriteLine("     log path: " + path);
+        }
+
+        private static void CheckHostNameStore()
+        {
+            Check("U-09 normalizes IPv4",
+                HostNameStore.TryNormalizeIpv4("200.200.200.007", out string ip1)
+                && ip1 == "200.200.200.7");
+            Check("U-09 rejects octet 256",
+                !HostNameStore.TryNormalizeIpv4("200.200.200.256", out _));
+            Check("U-09 rejects three octets",
+                !HostNameStore.TryNormalizeIpv4("200.200.200", out _));
+
+            Dictionary<string, string> parsed = HostNameStore.Parse(new[]
+            {
+                "# comment",
+                string.Empty,
+                "200.200.200.10=core-switch",
+                " 200.200.200.2 = edge router ",
+                "not a mapping",
+                "200.200.200.3=",
+                "300.1.1.1=nope",
+                "200.200.200.10=core-switch-2"
+            });
+
+            Check("U-09 parses valid mappings", parsed.Count == 2);
+            Check("U-09 trims the hostname",
+                parsed.TryGetValue("200.200.200.2", out string edge) && edge == "edge router");
+            Check("U-09 last duplicate wins",
+                parsed.TryGetValue("200.200.200.10", out string core) && core == "core-switch-2");
+
+            List<string> lines = HostNameStore.BuildLines(parsed);
+            Check("U-09 output starts with a comment", lines[0].StartsWith("#", StringComparison.Ordinal));
+            Check("U-09 output is sorted numerically",
+                lines.Count == 3
+                && lines[1] == "200.200.200.2=edge router"
+                && lines[2] == "200.200.200.10=core-switch-2");
+
+            string path = HostNameStore.FilePath;
+            string appData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData);
+            string exeFolder = AppDomain.CurrentDomain.BaseDirectory;
+
+            Check("U-10 hostname file lives under LocalApplicationData",
+                path.StartsWith(appData, StringComparison.OrdinalIgnoreCase));
+            Check("U-10 hostname file is not next to the exe",
+                !path.StartsWith(exeFolder, StringComparison.OrdinalIgnoreCase));
+            Check("U-10 hostname file is named hostnames.txt",
+                Path.GetFileName(path) == "hostnames.txt");
+
+            Console.WriteLine("     hostname path: " + path);
         }
 
         private static void CheckPingLoopback()

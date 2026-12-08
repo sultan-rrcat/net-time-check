@@ -12,6 +12,11 @@ namespace NetTimeCheck
     {
         private const int DefaultConcurrency = 64;
 
+        // Message column labels: show which probe produced the time.
+        private const string TodMessage = "NetRemoteTOD / SMB (445)";
+        private const string TodNoIcmpMessage = "NetRemoteTOD / SMB (445), ICMP blocked";
+        private const string NtpMessage = "NTP / UDP (123)";
+
         private readonly string[] _addresses;
         private readonly int _thresholdSeconds;
         private readonly Action<HostResult> _onResult;
@@ -204,7 +209,7 @@ namespace NetTimeCheck
             result.TzOffsetMinutes = tzOffsetMinutes;
             result.RemoteLocal = remoteUtc.AddMinutes(tzOffsetMinutes);
             ApplyDrift(result, t1, t4);
-            result.Message = result.Pingable ? "SMB" : "SMB, ICMP blocked";
+            result.Message = result.Pingable ? TodMessage : TodNoIcmpMessage;
         }
 
         private void QueryNtp(HostResult result)
@@ -224,7 +229,7 @@ namespace NetTimeCheck
             // is the only honest local-agnostic value we can show.
             result.RemoteUtc = remoteUtc;
             ApplyDrift(result, t1, t4);
-            result.Message = "NTP";
+            result.Message = NtpMessage;
         }
 
         private void ApplyDrift(HostResult result, DateTime t1, DateTime t4)

@@ -15,6 +15,8 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | N/A (deferred with FR-16) |
 | U-07 | Numeric IP sort | .2 before .10 | |
 | U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%`, not next to the exe, `log-yyyy-MM-dd.txt` | PASS 2026-12-02 (learn/Verify) |
+| U-09 | Hostname file parse/format: comments, blank lines, `ip=hostname`, duplicate IP, invalid IP, empty name | valid lines kept, last duplicate wins, output sorted numerically, `.007` normalized | PASS 2026-12-08 (learn/Verify) |
+| U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`, not next to the exe | PASS 2026-12-08 (learn/Verify) |
 
 ## 2. Functional tests (live network)
 | ID | Scenario | Expected | Result |
@@ -36,9 +38,15 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | F-15 | Auto-repeat 10 s for 10 minutes | no UI freeze, no memory growth | |
 | F-16 | Export CSV, open in Excel | all columns, correct encoding | N/A (deferred with FR-16) |
 | F-17 | Change subnet to another /24 and scan | uses new prefix; no contact with old one | |
-| F-18 | Sort by each column | sorts correctly, IP numerically | |
+| F-18 | Sort by each column | sorts correctly; IP numerically, Ping blank then Online by RTT then Offline, drift numerically | |
 | F-19 | Problems-only filter | hides OK rows, counters unchanged | |
 | F-20 | Click **Show logs** after a scan | today's log opens; contains start/stop/complete lines; no file next to the exe | |
+| F-21 | Edit a Hostname cell, close the app, restart | name is still in the grid; `hostnames.txt` contains the matching `ip=hostname` line | |
+| F-22 | Hand-edit `hostnames.txt` while the app is closed (add a mapping, a comment, a malformed line), then start | grid shows the valid mapping; bad lines are ignored; no crash | |
+| F-23 | Clear a Hostname cell and restart | name is gone from the grid and from the file | |
+| F-24 | Check Message on a Windows host and an NTP host | `NetRemoteTOD / SMB (445)` and `NTP / UDP (123)` respectively | |
+| F-25 | Check Ping column before, during and after a scan | blank before; `Online (n ms)` for a reply; `Offline` for no ICMP reply | |
+| F-26 | Check row colors after a scan | light green OK, light red DRIFT, light yellow PING ONLY / ACCESS DENIED / ERROR, light grey UNREACHABLE; white before scan | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
@@ -53,11 +61,13 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
 | N-09 | Exe file size | under 1 MB | PASS 2026-12-02 (37,376 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
+| N-11 | Watch file writes during a scan and a hostname edit | only `%LOCALAPPDATA%\NetTimeCheck\logs` and `hostnames.txt` are written (plus a transient `.tmp` during the save); nothing next to the exe | |
+| N-12 | Make `hostnames.txt` read-only, then edit a name | one warning with the path; the name still applies to the current run; scan still works | |
 
 ## 4. Release checklist
 - [ ] `build.cmd` zero warnings
 - [ ] All tests above PASS or have a documented waiver
-- [ ] SHA-256 recorded: `67922C241660C9450D6181F40CE86EBE32FEC7D076F5E895C1D71F202F61BF74`
+- [ ] SHA-256 recorded: `EA1A8DCC210BD70DC10AA5346EE208A5D50657202C5E5889B9E953B65E789863`
 - [ ] Version in title bar matches release notes
 - [ ] Tested on a PC with only .NET Framework 4.8 (not 4.8.1)
 - [ ] Source and docs archived with the release

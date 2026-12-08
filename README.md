@@ -8,10 +8,11 @@ Designed for **air-gapped, mission-critical networks**: read-only, no installati
 
 ## Features
 - Scans 254 hosts in parallel; full scan typically finishes in seconds.
-- Per host: ping RTT, device type (Windows / Other), remote time (UTC and local), drift in seconds, status.
+- Per host: `Online (n ms)` / `Offline` in one Ping column, device type (Windows / Other), remote time (UTC and local), drift in seconds, status.
 - Windows hosts: remote time via SMB (`NetRemoteTOD`, same API as `net time`).
 - Linux / network devices: remote time via NTP query (UDP 123) if the device answers.
 - Color-coded results, drift threshold, auto-repeat scan, single-host re-check (double-click), clipboard copy.
+- Editable **Hostname** column; names are saved between runs in `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`.
 - **Read-only:** never changes time or settings on any device.
 - Writes a daily log under `%LOCALAPPDATA%\NetTimeCheck\logs`; **Show logs** opens it. No CSV export in this build (see `docs/REQUIREMENTS.md`, "Open questions").
 
@@ -55,6 +56,16 @@ If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, 
 1. Run `NetTimeCheck.exe`.
 2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval.
 3. Click **Scan**. Click **Stop** to cancel. Double-click a row to re-check one host; Ctrl+C copies selected rows. **Show logs** opens today's log.
+4. Double-click a **Hostname** cell to label a host. The name is saved immediately and is still there after a restart.
+
+### Hostnames
+Hostnames are stored in `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`, one `ip=hostname` line per host. The file is the source of truth: it is loaded at startup, so you can also prepare it by hand before launching the app:
+```
+# NetTimeCheck hostnames. One per line: ip=hostname. Lines starting with # are ignored.
+200.200.200.1=core-switch
+200.200.200.10=file-server
+```
+Blank lines and `#` comments are ignored, invalid IPs and empty names are skipped, and a repeated IP keeps the last line. The app rewrites the file after every edit (UTF-8 without BOM, sorted by IP); a failed save shows one warning with the path. Nothing is written next to the exe.
 
 ### Logs
 Each run appends to `%LOCALAPPDATA%\NetTimeCheck\logs\log-yyyy-MM-dd.txt` (one file per day). It records app start, scan start/stop/complete with counters and duration, single-host re-checks, access-denied totals, and unexpected errors. It never records credentials, and nothing is written next to the exe.
@@ -62,12 +73,12 @@ Each run appends to `%LOCALAPPDATA%\NetTimeCheck\logs\log-yyyy-MM-dd.txt` (one f
 ### Status meanings
 | Status | Color | Meaning |
 |---|---|---|
-| OK | Green | Reachable, time retrieved, drift within threshold |
-| DRIFT | Amber | Time retrieved, drift above threshold |
-| PING ONLY | Grey | Reachable but no time source answered |
-| ACCESS DENIED | Orange | SMB reachable but the current user is not allowed |
-| UNREACHABLE | Red | No ping reply and no open service |
-| ERROR | Red | Unexpected error (details in the Message column) |
+| OK | Light green | Online, time retrieved, drift within threshold |
+| DRIFT | Light red | Online, time retrieved, drift above threshold |
+| PING ONLY | Light yellow | Online, but no time source answered |
+| ACCESS DENIED | Light yellow | Online, but the current user is not allowed to read the time |
+| UNREACHABLE | Light grey | Offline: no ping reply and no open service |
+| ERROR | Light yellow | Online, but the time query failed (details in the Message column) |
 
 ## Accuracy
 `NetRemoteTOD` has 1-second resolution; NTP is more precise. Drift is `remote UTC - local UTC` with a half round-trip correction. Suitable for spotting drift, not for precision timing.

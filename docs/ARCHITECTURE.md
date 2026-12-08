@@ -98,10 +98,11 @@ For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them t
 - Built from a `TableLayoutPanel` (toolbar, header clock, grid, status strip), so resizing and DPI scaling are deterministic; no absolute positions.
 - Top panel: subnet textbox (default `200.200.200`), threshold numeric (0-3600), Scan/Stop/Show logs, auto-repeat checkbox + interval (min 10 s), problems-only checkbox.
 - Header labels: operator local time, UTC, timezone (1 s Timer).
-- `DataGridView`: read-only, `DoubleBuffered = true` (set via reflection on the control's protected property), virtual mode not required for 254 rows, `AllowUserToAddRows = false`. Show mode with fill weights.
-- The 254 rows are created once and looked up by IP, never by row index, because sorting reorders them. A `SortCompare` handler sorts IPs numerically (not lexically) and RTT/drift numerically.
-- Row colors set in one `StatusColor(status)`; status text in one `StatusText(status)`.
-- Double-click re-checks one host through the same Scanner with a one-element address list; Ctrl+C copies selected rows as TSV.
+- `DataGridView`: `DoubleBuffered = true` (set via reflection on the control's protected property), virtual mode not required for 254 rows, `AllowUserToAddRows = false`. Show mode with fill weights. All columns are read-only except Hostname; `EditMode = EditProgrammatically` and the double-click handler calls `BeginEdit`, so the operator cannot type into another cell. Starting a scan calls `EndEdit` first.
+- The 254 rows are created once and looked up by IP, never by row index, because sorting reorders them. A `SortCompare` handler sorts IPs numerically (not lexically), Ping as blank / Online by RTT / Offline, and drift numerically.
+- Row colors set in one `StatusColor(status)`; status text in one `StatusText(status)`. Only four light colors: green OK, red DRIFT, yellow PING ONLY / ACCESS DENIED / ERROR (online but no usable time), grey UNREACHABLE; PENDING/SCANNING stay white.
+- Double-click on any non-Hostname cell re-checks that host through the same Scanner with a one-element address list; Ctrl+C copies selected rows as TSV.
+- Hostname edits end in `CellEndEdit`: the trimmed value is kept in a `Dictionary<string,string>` keyed by IP, `RenderRow` re-applies it, and `HostNameStore.Save` rewrites the file immediately. An unchanged or cancelled edit writes nothing. A save failure shows one warning per session with the file path; the name still applies to the current run.
 - **Show logs** opens `Logger.CurrentLogPath` through `Process.Start` with `UseShellExecute = true`. If the file does not exist yet it shows an informational dialog with the path; a `Win32Exception` (no .txt association) becomes an error dialog instead of a crash.
 - Status strip with counters, progress (n of 254) and duration.
 
@@ -116,8 +117,14 @@ For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them t
 - Every write takes a private lock, creates the folder if needed, and appends with `File.AppendAllText`. `IOException`, `UnauthorizedAccessException` and `SecurityException` are swallowed on purpose: a full or read-only disk must never break a scan.
 - Logged events: app start (version, OS, .NET, timezone), scan start, stop and completion (counters, duration), single-host re-check, access-denied totals, worker failures, and UI/unhandled exceptions.
 
+### HostNameStore
+- Static, thread-safe, one file: `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`. Nothing is written next to the exe.
+- Format: UTF-8 without BOM, one `ip=hostname` line per host, sorted numerically by IP, with a `#` header line. `Parse` ignores blank lines and `#` comments, skips invalid IPv4 or empty names, normalizes octets (`.007` -> `.7`) and lets the last duplicate win. `BuildLines` produces the inverse and is pure, so the parser/formatter pair is unit-checked in `learn/Verify`.
+- `Save` writes a `.tmp` file and then `File.Replace`s the real file, so an interrupted save cannot truncate the list. `IOException`, `UnauthorizedAccessException` and `SecurityException` become a `false` return plus an error string; the caller logs it and warns the operator once. `Load` treats a missing or unreadable file as an empty map so hostnames can never block a scan.
+- MainForm loads the map before `PrepareRows`, so the grid is populated from the file at startup. Entries for IPs outside the current /24 stay in the map and are preserved on save.
+
 ### CsvExporter (deferred)
-CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open questions"). The only file the app writes is its log under `%LOCALAPPDATA%`. If CSV is reinstated: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix `'` for cells starting with `=`, `+`, `-`, `@`.
+CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open questions"). The app writes only its log and the hostname list, both under `%LOCALAPPDATA%`. If CSV is reinstated: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix `'` for cells starting with `=`, `+`, `-`, `@`.
 
 ## 4. Threading rules
 - Only the UI thread touches controls.

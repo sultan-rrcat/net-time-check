@@ -23,6 +23,7 @@
     <Compile Include="..\..\src\NtpClient.cs" Link="src\NtpClient.cs" />
     <Compile Include="..\..\src\Scanner.cs" Link="src\Scanner.cs" />
     <Compile Include="..\..\src\Logger.cs" Link="src\Logger.cs" />
+    <Compile Include="..\..\src\HostNameStore.cs" Link="src\HostNameStore.cs" />
   </ItemGroup>
 
 </Project>

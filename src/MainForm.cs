@@ -27,15 +27,16 @@ namespace NetTimeCheck
 
         private const string ColIp = "ip";
         private const string ColPing = "ping";
-        private const string ColRtt = "rtt";
         private const string ColType = "type";
+        private const string HostName = "hostname";
         private const string ColLocal = "remoteLocal";
         private const string ColUtc = "remoteUtc";
         private const string ColDrift = "drift";
         private const string ColStatus = "status";
         private const string ColMessage = "message";
         private const string ColChecked = "checked";
-
+        private readonly Dictionary<string, string> _hostnames = new Dictionary<string, string>();
+        private bool _hostNameSaveErrorShown;
         private readonly TextBox _subnetBox = new TextBox();
         private readonly NumericUpDown _thresholdBox = new NumericUpDown();
         private readonly CheckBox _autoRepeatBox = new CheckBox();
@@ -80,6 +81,7 @@ namespace NetTimeCheck
             AutoScaleMode = AutoScaleMode.Dpi;
 
             BuildGrid();
+            LoadHostNames();
             BuildLayout();
             PrepareRows(DefaultPrefix, HostStatus.Pending);
             WireEvents();
@@ -93,7 +95,8 @@ namespace NetTimeCheck
         {
             _grid.Dock = DockStyle.Fill;
             _grid.Margin = new Padding(0);
-            _grid.ReadOnly = true;
+            _grid.ReadOnly = false; //to make hostname field editble
+            _grid.EditMode = DataGridViewEditMode.EditProgrammatically;
             _grid.AllowUserToAddRows = false;
             _grid.AllowUserToDeleteRows = false;
             _grid.AllowUserToOrderColumns = false;
@@ -107,8 +110,8 @@ namespace NetTimeCheck
             EnableDoubleBuffer(_grid);
 
             _grid.Columns.Add(MakeColumn(ColIp, "IP", 90));
-            _grid.Columns.Add(MakeColumn(ColPing, "Ping", 50));
-            _grid.Columns.Add(MakeColumn(ColRtt, "RTT (ms)", 60));
+            _grid.Columns.Add(MakeColumn(ColPing, "Ping", 100));
+            _grid.Columns.Add(MakeColumn(HostName, "Hostname", 60));
             _grid.Columns.Add(MakeColumn(ColType, "Type", 70));
             _grid.Columns.Add(MakeColumn(ColLocal, "Remote Time (local)", 140));
             _grid.Columns.Add(MakeColumn(ColUtc, "Remote Time (UTC)", 140));
@@ -116,6 +119,11 @@ namespace NetTimeCheck
             _grid.Columns.Add(MakeColumn(ColStatus, "Status", 100));
             _grid.Columns.Add(MakeColumn(ColMessage, "Message", 150));
             _grid.Columns.Add(MakeColumn(ColChecked, "Last Checked", 90));
+
+            foreach (DataGridViewColumn col in _grid.Columns)
+            {
+                col.ReadOnly = col.Name != HostName;
+            }
 
             string[] addresses = SubnetInput.BuildAddresses(DefaultPrefix);
             _gridRows = new DataGridViewRow[addresses.Length];
@@ -282,6 +290,87 @@ namespace NetTimeCheck
             _problemsOnlyBox.CheckedChanged += OnProblemsOnlyChanged;
             _autoRepeatBox.CheckedChanged += OnAutoRepeatChanged;
             _clockTimer.Tick += OnClockTick;
+            _grid.CellEndEdit += OnCellEndEdit;
+        }
+
+        private void LoadHostNames()
+        {
+            _hostnames.Clear();
+            foreach (KeyValuePair<string, string> pair in HostNameStore.Load())
+            {
+                _hostnames[pair.Key] = pair.Value;
+            }
+        }
+
+        /// <summary>
+        /// Saves a hostname as soon as the operator finishes editing, so the file
+        /// stays the source of truth even if the app is closed without warning.
+        /// </summary>
+        private void OnCellEndEdit(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0
+                || e.ColumnIndex < 0
+                || _grid.Columns[e.ColumnIndex].Name != HostName)
+            {
+                return;
+            }
+
+            DataGridViewRow row = _grid.Rows[e.RowIndex];
+            HostResult result = row.Tag as HostResult;
+            if (result == null)
+            {
+                return;
+            }
+
+            string text = Convert.ToString(row.Cells[HostName].Value, CultureInfo.InvariantCulture);
+            text = (text ?? string.Empty).Trim();
+
+            string existing;
+            bool hadName = _hostnames.TryGetValue(result.Ip, out existing);
+            if (text.Length == 0)
+            {
+                if (!hadName)
+                {
+                    return;
+                }
+
+                _hostnames.Remove(result.Ip);
+            }
+            else
+            {
+                if (hadName && string.Equals(existing, text, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _hostnames[result.Ip] = text;
+            }
+
+            row.Cells[HostName].Value = text;   // show the trimmed value that was saved
+
+            string error;
+            if (!HostNameStore.Save(_hostnames, out error))
+            {
+                ShowHostNameSaveError(error);
+            }
+        }
+
+        private void ShowHostNameSaveError(string message)
+        {
+            if (_hostNameSaveErrorShown)
+            {
+                return;
+            }
+
+            _hostNameSaveErrorShown = true;
+            MessageBox.Show(
+                this,
+                "The hostname was changed for this run, but it could not be saved to:"
+                    + Environment.NewLine + HostNameStore.FilePath
+                    + Environment.NewLine + Environment.NewLine + message,
+                "Hostname file",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
 
         private void OnScanClick(object sender, EventArgs e)
@@ -355,6 +444,7 @@ namespace NetTimeCheck
         /// <summary>Starts a scanner for the given addresses and flips the UI state.</summary>
         private void BeginScan(string[] addresses, string stateText)
         {
+            _grid.EndEdit();
             _scanRunning = true;
             _scanSequence++;
             int sequence = _scanSequence;
@@ -510,16 +600,15 @@ namespace NetTimeCheck
             }
         }
 
-        private static void RenderRow(DataGridViewRow row, HostResult result)
+        private void RenderRow(DataGridViewRow row, HostResult result)
         {
+            string name;
+            row.Cells[HostName].Value = _hostnames.TryGetValue(result.Ip, out name) ? name : string.Empty;
             bool measured = result.Status != HostStatus.Pending
                 && result.Status != HostStatus.Scanning;
 
             row.Cells[ColIp].Value = result.Ip;
-            row.Cells[ColPing].Value = measured ? (result.Pingable ? "Yes" : "No") : string.Empty;
-            row.Cells[ColRtt].Value = measured && result.RttMs.HasValue
-                ? result.RttMs.Value.ToString(CultureInfo.InvariantCulture)
-                : string.Empty;
+            row.Cells[ColPing].Value = measured ? PingText(result) : string.Empty;
             row.Cells[ColType].Value = measured ? DeviceText(result.Device) : string.Empty;
             row.Cells[ColLocal].Value = result.RemoteLocal.HasValue
                 ? result.RemoteLocal.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
@@ -564,6 +653,12 @@ namespace NetTimeCheck
             {
                 return;
             }
+            if (_grid.Columns[e.ColumnIndex].Name == HostName)
+            {
+                _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex];
+                _grid.BeginEdit(true);
+                return;
+            }
 
             HostResult result = _grid.Rows[e.RowIndex].Tag as HostResult;
             if (result == null)
@@ -583,6 +678,12 @@ namespace NetTimeCheck
 
         private void OnGridKeyDown(object sender, KeyEventArgs e)
         {
+            // While a hostname cell is being edited, Ctrl+C belongs to the editor.
+            if (_grid.IsCurrentCellInEditMode)
+            {
+                return;
+            }
+
             if (e.Control && e.KeyCode == Keys.C)
             {
                 CopySelectedRows();
@@ -638,7 +739,14 @@ namespace NetTimeCheck
                     Convert.ToString(e.CellValue2, CultureInfo.InvariantCulture));
                 e.Handled = true;
             }
-            else if (e.Column.Name == ColRtt || e.Column.Name == ColDrift)
+            else if (e.Column.Name == ColPing)
+            {
+                e.SortResult = ComparePing(
+                    Convert.ToString(e.CellValue1, CultureInfo.InvariantCulture),
+                    Convert.ToString(e.CellValue2, CultureInfo.InvariantCulture));
+                e.Handled = true;
+            }
+            else if (e.Column.Name == ColDrift)
             {
                 e.SortResult = CompareNumeric(
                     Convert.ToString(e.CellValue1, CultureInfo.InvariantCulture),
@@ -768,6 +876,7 @@ namespace NetTimeCheck
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            _grid.EndEdit();   // commit a hostname that was still being typed
             _clockTimer.Stop();
 
             Scanner scanner = _scanner;
@@ -836,6 +945,18 @@ namespace NetTimeCheck
                 magnitude.Minutes);
         }
 
+        private static string PingText(HostResult result)
+        {
+            if (!result.Pingable)
+            {
+                return "Offline";
+            }
+
+            return result.RttMs.HasValue
+                ? "Online (" + result.RttMs.Value.ToString(CultureInfo.InvariantCulture) + " ms)"
+                : "Online";
+        }
+
         private static string DeviceText(DeviceKind device)
         {
             switch (device)
@@ -874,19 +995,20 @@ namespace NetTimeCheck
 
         private static Color StatusColor(HostStatus status)
         {
+            // Four light colors only: online + on time, online + out of sync,
+            // online + no time source, offline. Pending/scanning stay white.
             switch (status)
             {
                 case HostStatus.Ok:
-                    return Color.FromArgb(198, 239, 206);
+                    return Color.FromArgb(198, 239, 206);   // light green
                 case HostStatus.Drift:
-                    return Color.FromArgb(255, 235, 156);
+                    return Color.FromArgb(255, 199, 206);   // light red
                 case HostStatus.PingOnly:
-                    return Color.FromArgb(224, 224, 224);
                 case HostStatus.AccessDenied:
-                    return Color.FromArgb(252, 200, 140);
-                case HostStatus.Unreachable:
                 case HostStatus.Error:
-                    return Color.FromArgb(255, 199, 206);
+                    return Color.FromArgb(255, 235, 156);   // light yellow
+                case HostStatus.Unreachable:
+                    return Color.FromArgb(224, 224, 224);   // light grey
                 default:
                     return Color.White;
             }
@@ -921,6 +1043,43 @@ namespace NetTimeCheck
                 parts[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
                 ? value
                 : 0;
+        }
+
+        private static int ComparePing(string a, string b)
+        {
+            // Blank rows first, then Online sorted by RTT, then Offline.
+            bool blankA = string.IsNullOrEmpty(a);
+            bool blankB = string.IsNullOrEmpty(b);
+            if (blankA || blankB)
+            {
+                if (blankA == blankB)
+                {
+                    return 0;
+                }
+
+                return blankA ? -1 : 1;
+            }
+
+            bool onlineA = a.StartsWith("Online", StringComparison.Ordinal);
+            bool onlineB = b.StartsWith("Online", StringComparison.Ordinal);
+            if (onlineA != onlineB)
+            {
+                return onlineA ? -1 : 1;
+            }
+
+            return CompareNumeric(RttPart(a), RttPart(b));
+        }
+
+        private static string RttPart(string text)
+        {
+            int open = text.IndexOf('(');
+            int space = open < 0 ? -1 : text.IndexOf(' ', open + 1);
+            if (open < 0 || space < 0)
+            {
+                return string.Empty;
+            }
+
+            return text.Substring(open + 1, space - open - 1);
         }
 
         private static int CompareNumeric(string a, string b)
