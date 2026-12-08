@@ -90,7 +90,7 @@ Hostnames and control-room marks are stored in `%LOCALAPPDATA%\NetTimeCheck\host
   ]
 }
 ```
-`control_room` may also be written as `"Yes"`/`"No"`. Entries with an invalid IP, or an empty name without `control_room`, are skipped; a repeated IP keeps the last line. The app rewrites the file after every hostname edit (UTF-8 without BOM, sorted by IP); a failed save shows one warning with the path. If `hostnames.json` is missing but the older `hostnames.txt` is present, it is read once for migration and the next save writes `hostnames.json`. Nothing is written next to the exe.
+`control_room` may also be written as `"Yes"`/`"No"`. Entries with an invalid IP, or an empty name without `control_room`, are skipped; a repeated IP keeps the last line. The app rewrites the file after every hostname edit (UTF-8 without BOM, sorted by IP); a failed save shows one warning with the path. On the first run it creates the file when missing, and if the older `hostnames.txt` is present it migrates those names into `hostnames.json` immediately. Nothing is written next to the exe.
 
 ### Logs
 Every run appends to the single file `%LOCALAPPDATA%\NetTimeCheck\logs\NetTimeCheckLogs.log`; it is never truncated. It records app start, scan start/stop/complete with counters and duration, single-host re-checks, access-denied totals, and unexpected errors. It never records credentials, and nothing is written next to the exe.

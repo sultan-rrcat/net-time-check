@@ -50,7 +50,10 @@ namespace NetTimeCheck
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             AppFolderName);
 
-        /// <summary>Full path of the hostname file; the folder is created on first save.</summary>
+        // Ensures the one-time migration/seed below runs at most once per process.
+        private static bool _fileEnsured;
+
+        /// <summary>Full path of the hostname file; the folder is created on first use.</summary>
         public static string FilePath
         {
             get { return Path.Combine(Folder, FileName); }
@@ -70,6 +73,8 @@ namespace NetTimeCheck
         {
             try
             {
+                EnsureFile(log);
+
                 if (File.Exists(FilePath))
                 {
                     string json = File.ReadAllText(FilePath, Encoding.UTF8);
@@ -88,6 +93,8 @@ namespace NetTimeCheck
                     return entries;
                 }
 
+                // Only reached when the file could not be created (read-only
+                // profile); keep showing the old names instead of nothing.
                 if (File.Exists(LegacyFilePath))
                 {
                     Dictionary<string, HostNameEntry> legacy =
@@ -115,6 +122,65 @@ namespace NetTimeCheck
             }
 
             return new Dictionary<string, HostNameEntry>(StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Creates hostnames.json when it does not exist, so the documented path
+        /// is there from the first run and can be prepared by hand. When only
+        /// the old hostnames.txt exists its names are migrated immediately
+        /// instead of waiting for the next in-app edit. Runs once per process.
+        /// </summary>
+        private static void EnsureFile(bool log)
+        {
+            lock (Sync)
+            {
+                if (_fileEnsured)
+                {
+                    return;
+                }
+
+                _fileEnsured = true;
+
+                try
+                {
+                    if (File.Exists(FilePath))
+                    {
+                        return;
+                    }
+
+                    bool fromLegacy = File.Exists(LegacyFilePath);
+                    Dictionary<string, HostNameEntry> entries = fromLegacy
+                        ? ParseLegacy(File.ReadAllLines(LegacyFilePath))
+                        : new Dictionary<string, HostNameEntry>(StringComparer.Ordinal);
+
+                    string error;
+                    if (Save(entries, out error))
+                    {
+                        if (log)
+                        {
+                            Logger.Info(fromLegacy
+                                ? "Migrated " + entries.Count + " legacy hostnames to " + FilePath
+                                : "Created empty hostname file " + FilePath);
+                        }
+                    }
+                    else if (log)
+                    {
+                        Logger.Warn("Could not create hostname file " + FilePath + ": " + error);
+                    }
+                }
+                catch (IOException ex)
+                {
+                    Logger.Warn("Could not create hostname file " + FilePath + ": " + ex.Message);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    Logger.Warn("Could not create hostname file " + FilePath + ": " + ex.Message);
+                }
+                catch (SecurityException ex)
+                {
+                    Logger.Warn("Could not create hostname file " + FilePath + ": " + ex.Message);
+                }
+            }
         }
 
         /// <summary>
