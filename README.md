@@ -4,8 +4,6 @@ A standalone Windows GUI that checks **ping reachability** and **remote system t
 
 Designed for **air-gapped, mission-critical networks**: read-only, no installation, no dependencies, no network traffic outside the scanned subnet.
 
-**New to .NET?** Start with [`docs/LEARNING.md`](docs/LEARNING.md). It explains the toolchain, the build loop, and the C# in this repo from zero.
-
 ## Features
 - Scans 254 hosts in parallel; full scan typically finishes in seconds.
 - Per host: `Online (n ms)` / `Offline` in one Ping column, approximate **System Type**, remote time (UTC and local), drift in seconds, status.
@@ -42,7 +40,7 @@ reg query "HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" /v Release
 2. .NET Framework 4.8 Developer Pack (targeting pack): check that this folder exists:
    `C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8`
 
-Full step-by-step setup, including installing both, is in [`docs/LEARNING.md`](docs/LEARNING.md).
+Full step-by-step setup for both prerequisites is on Microsoft Learn. If either check fails, install it before building; the build stops with a clear error instead of pulling in packages.
 
 **Build:**
 ```
