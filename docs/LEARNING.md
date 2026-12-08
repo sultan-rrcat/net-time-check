@@ -173,7 +173,15 @@ To create a *new* project rather than build this one, see
 | `src\TcpProbe.cs` | Raw TCP connect with a timeout |
 | `src\RemoteTod.cs` | Calling a Windows API from C# (P/Invoke) |
 | `src\NtpClient.cs` | A network protocol implemented by hand (UDP) |
-| `src\HostResult.cs` | Modelling data; a status `enum` |
+| `src\HostResult.cs` | Modelling data; status and confidence `enum`s |
+| `src\HostFingerprint.cs` | Modelling evidence: simple properties, no behavior |
+| `src\SystemClassifier.cs` | Pure rules: turning evidence into a label, no I/O |
+| `src\SystemClassification.cs` | An immutable result object (label, confidence, evidence) |
+| `src\PortScanProbe.cs` | Several TCP connects sharing one deadline |
+| `src\NetBiosProbe.cs` | A binary UDP protocol built and parsed by hand |
+| `src\SmbServerInfo.cs` | A second P/Invoke API and `SV_TYPE_*` role flags |
+| `src\ArpProbe.cs` | MAC lookup and checking whether a host is on-link |
+| `src\OuiVendorTable.cs` | A lookup table in code; why curated data beats downloads |
 | `src\SubnetInput.cs` | Validating user input, and pure functions that build the host list |
 | `src\DriftMath.cs` | Pure functions: no I/O, trivially checkable |
 | `src\Logger.cs` | File I/O that must never break the app, and where app data belongs |

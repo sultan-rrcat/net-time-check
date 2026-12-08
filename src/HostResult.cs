@@ -21,6 +21,14 @@ namespace NetTimeCheck
         Other
     }
 
+    /// <summary>How much evidence backs the approximate system type.</summary>
+    public enum Confidence
+    {
+        Low,
+        Medium,
+        High
+    }
+
     /// <summary>
     /// One row of the scan: everything the grid shows about a single host.
     /// Nullable members mean "not measured yet"; a live result always fills the
@@ -34,12 +42,16 @@ namespace NetTimeCheck
             Message = string.Empty;
             Status = HostStatus.Pending;
             Device = DeviceKind.Unknown;
+            Fingerprint = new HostFingerprint();
+            Classification = SystemClassifier.Classify(Fingerprint);
         }
 
         public string Ip { get; set; }
         public bool Pingable { get; set; }
         public int? RttMs { get; set; }
         public DeviceKind Device { get; set; }
+        public HostFingerprint Fingerprint { get; set; }
+        public SystemClassification Classification { get; set; }
         public DateTime? RemoteUtc { get; set; }
         public DateTime? RemoteLocal { get; set; }
         public int? TzOffsetMinutes { get; set; }

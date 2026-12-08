@@ -19,6 +19,7 @@ namespace NetTimeCheck
 
         private readonly string[] _addresses;
         private readonly int _thresholdSeconds;
+        private readonly bool _deepIdentify;
         private readonly Action<HostResult> _onResult;
         private readonly Action _onFinished;
         private readonly SemaphoreSlim _gate =
@@ -35,10 +36,12 @@ namespace NetTimeCheck
             string[] addresses,
             int thresholdSeconds,
             Action<HostResult> onResult,
-            Action onFinished)
+            Action onFinished,
+            bool deepIdentify = false)
         {
             _addresses = addresses;
             _thresholdSeconds = thresholdSeconds;
+            _deepIdentify = deepIdentify;
             _onResult = onResult;
             _onFinished = onFinished;
             _remaining = addresses.Length;
@@ -136,17 +139,24 @@ namespace NetTimeCheck
         private HostResult Probe(string ip, CancellationToken token)
         {
             HostResult result = new HostResult(ip);
+            HostFingerprint fingerprint = result.Fingerprint;
+            fingerprint.DeepIdentify = _deepIdentify;
 
             if (token.IsCancellationRequested)
             {
                 return null;
             }
 
-            bool pingable = PingProbe.TryPing(ip, token, out int rtt);
+            bool pingable = PingProbe.TryPing(ip, token, out int rtt, out int ttl);
             result.Pingable = pingable;
+            fingerprint.Pingable = pingable;
             if (pingable)
             {
                 result.RttMs = rtt;
+                if (ttl > 0)
+                {
+                    fingerprint.Ttl = ttl;
+                }
             }
 
             if (token.IsCancellationRequested)
@@ -155,6 +165,7 @@ namespace NetTimeCheck
             }
 
             bool smbOpen = TcpProbe.IsOpen(ip, TcpProbe.SmbPort, token);
+            fingerprint.SmbOpen = smbOpen;
             result.Device = smbOpen ? DeviceKind.Windows : DeviceKind.Other;
 
             if (token.IsCancellationRequested)
@@ -171,14 +182,101 @@ namespace NetTimeCheck
                 QueryNtp(result);
             }
 
+            fingerprint.GotTime = result.RemoteUtc.HasValue;
+            fingerprint.TimeViaSmb = smbOpen && result.RemoteUtc.HasValue;
+
             // No SMB and no time source means we know nothing about the device.
             if (!result.Pingable && !result.RemoteUtc.HasValue)
             {
                 result.Device = DeviceKind.Unknown;
             }
 
+            // Deep identify only pays for hosts that answered something; a dead
+            // host skips every extra probe.
+            if (_deepIdentify && (pingable || smbOpen || result.RemoteUtc.HasValue))
+            {
+                CollectDeepEvidence(result, token);
+                if (token.IsCancellationRequested)
+                {
+                    return null;
+                }
+            }
+
+            result.Classification = SystemClassifier.Classify(fingerprint);
             result.CheckedAt = DateTime.Now;
             return result;
+        }
+
+        /// <summary>
+        /// Optional evidence probes. Every call has its own hard timeout and
+        /// observes the scan token, so one silent host cannot stall the scan.
+        /// </summary>
+        private static void CollectDeepEvidence(HostResult result, CancellationToken token)
+        {
+            HostFingerprint fingerprint = result.Fingerprint;
+
+            if (ArpProbe.TryGetMac(result.Ip, token, out string mac))
+            {
+                fingerprint.MacAddress = mac;
+                OuiVendorTable.Lookup(mac, out string vendor, out VendorCategory category);
+                fingerprint.MacVendor = vendor;
+                fingerprint.VendorCategory = category;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            foreach (int port in PortScanProbe.Scan(result.Ip, token))
+            {
+                fingerprint.OpenPorts.Add(port);
+            }
+
+            fingerprint.OpenPorts.Sort();
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (NetBiosProbe.TryQuery(
+                result.Ip,
+                token,
+                out string netBiosName,
+                out string netBiosDomain,
+                out bool netBiosDc,
+                out bool netBiosFileServer))
+            {
+                fingerprint.NetBiosName = netBiosName;
+                fingerprint.NetBiosDomain = netBiosDomain;
+                fingerprint.NetBiosDomainController = netBiosDc;
+                fingerprint.NetBiosFileServer = netBiosFileServer;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (fingerprint.SmbOpen
+                && SmbServerInfo.TryGet(
+                    result.Ip,
+                    token,
+                    out string smbName,
+                    out int major,
+                    out int minor,
+                    out bool smbDc,
+                    out bool printServer,
+                    out bool timeSource))
+            {
+                fingerprint.SmbName = smbName;
+                fingerprint.SmbVersionMajor = major;
+                fingerprint.SmbVersionMinor = minor;
+                fingerprint.SmbDomainController = smbDc;
+                fingerprint.SmbPrintServer = printServer;
+                fingerprint.SmbTimeSource = timeSource;
+            }
         }
 
         private void QueryTod(HostResult result, CancellationToken token)

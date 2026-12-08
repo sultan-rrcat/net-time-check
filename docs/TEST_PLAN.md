@@ -17,6 +17,16 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%`, not next to the exe, `log-yyyy-MM-dd.txt` | PASS 2026-12-02 (learn/Verify) |
 | U-09 | Hostname file parse/format: comments, blank lines, `ip=hostname`, duplicate IP, invalid IP, empty name | valid lines kept, last duplicate wins, output sorted numerically, `.007` normalized | PASS 2026-12-08 (learn/Verify) |
 | U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`, not next to the exe | PASS 2026-12-08 (learn/Verify) |
+| U-11 | TTL bucketing: 64, 63, 128, 127, 255, 129, none | 64, 64, 128, 128, 255, 255, 0 | PASS 2026-12-08 (learn/Verify) |
+| U-12 | OUI lookup: VMware, Synology, Cisco, Epson, unknown prefix; separator and malformed handling | correct vendor + category, unknown rejected | PASS 2026-12-08 (learn/Verify) |
+| U-13 | NBSTAT query build | 50 bytes, name length 0x20, wildcard `CK`, type 0x21 | PASS 2026-12-08 (learn/Verify) |
+| U-14 | NBSTAT parse: synthetic reply with name, workgroup, 0x1C DC, 0x20 file server; short/zero-answer packets | name/domain/roles found, bad packets rejected | PASS 2026-12-08 (learn/Verify) |
+| U-15 | Classifier rules: Windows, DC, Linux, printer, network, NAS, VM, SMB only, no evidence | expected labels/confidence, deep-off evidence | PASS 2026-12-08 (learn/Verify) |
+| U-16 | On-link check: same /24, other /24, invalid mask, loopback | same/loopback true, others false | PASS 2026-12-08 (learn/Verify) |
+| U-17 | Port scan of closed loopback ports with a 500 ms budget | no open ports, returns within budget | PASS 2026-12-08 (learn/Verify) |
+| U-18 | NBSTAT loopback with no service | fails within 2 s, no exception | PASS 2026-12-08 (learn/Verify) |
+| U-19 | `NetServerGetInfo` loopback | returns or fails within budget, no exception | PASS 2026-12-08 (learn/Verify) |
+| U-20 | `SendARP` loopback | returns within budget, no exception | PASS 2026-12-08 (learn/Verify) |
 
 ## 2. Functional tests (live network)
 | ID | Scenario | Expected | Result |
@@ -47,11 +57,19 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | F-24 | Check Message on a Windows host and an NTP host | `NetRemoteTOD / SMB (445)` and `NTP / UDP (123)` respectively | |
 | F-25 | Check Ping column before, during and after a scan | blank before; `Online (n ms)` for a reply; `Offline` for no ICMP reply | |
 | F-26 | Check row colors after a scan | light green OK, light red DRIFT, light yellow PING ONLY / ACCESS DENIED / ERROR, light grey UNREACHABLE; white before scan | |
+| F-27 | Deep identify off (default) on a mixed scan | System Type still uses TTL/SMB/time; no TCP 22/23/80/139/443/3389/9100, UDP 137 or SendARP traffic in a capture | |
+| F-28 | Deep identify on, Windows 10/11 host | `Windows` with medium/high confidence; details list TTL, MAC/vendor, open ports and any NetBIOS/SMB info | |
+| F-29 | Deep identify on, Linux host with SSH | `Linux/Unix` (or `Linux (VM)` in a VM); details show port 22 and the Linux TTL | |
+| F-30 | Deep identify on, switch/printer/NAS | `Network device (Vendor)`, `Printer (Vendor)` or `NAS (Vendor)` when the OUI or ports support it; evidence line matches | |
+| F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details panel only; `hostnames.txt` and the Hostname cell are unchanged | |
+| F-32 | Enable Deep identify, close and restart the app | checkbox is off again; no extra probes are sent until enabled | |
+| F-33 | Stop during a Deep identify scan | stops within 3 s; finished rows keep their values | |
+| F-34 | Select different rows after a scan | details panel follows the selected row; sorting does not break it | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, and ARP inside the subnet; no DNS, nothing outside it | |
+| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, and ARP inside the subnet; no DNS, nothing outside it. With Deep identify: also TCP 22/23/80/139/443/3389/9100 and UDP 137, still only inside the subnet | |
 | N-02 | Packet capture: any write operation to remote | none | |
 | N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-02 (learn/Verify, loopback: 100 scans 420->440 handles, threads flat; 400-scan run plateaus at +22) |
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
@@ -59,15 +77,16 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | N-06 | Run as standard user (non-admin) | runs fully | |
 | N-07 | 125% and 150% DPI | no clipped controls | |
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
-| N-09 | Exe file size | under 1 MB | PASS 2026-12-02 (37,376 bytes) |
+| N-09 | Exe file size | under 1 MB | PASS 2026-12-08 (68,608 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
 | N-11 | Watch file writes during a scan and a hostname edit | only `%LOCALAPPDATA%\NetTimeCheck\logs` and `hostnames.txt` are written (plus a transient `.tmp` during the save); nothing next to the exe | |
 | N-12 | Make `hostnames.txt` read-only, then edit a name | one warning with the path; the name still applies to the current run; scan still works | |
+| N-13 | Deep identify off on a packet capture | no extra TCP ports, no UDP 137, no SendARP; only the base ICMP/TCP 445/UDP 123 traffic | |
 
 ## 4. Release checklist
 - [ ] `build.cmd` zero warnings
 - [ ] All tests above PASS or have a documented waiver
-- [ ] SHA-256 recorded: `EA1A8DCC210BD70DC10AA5346EE208A5D50657202C5E5889B9E953B65E789863`
+- [ ] SHA-256 recorded: `F3B704CADA82BD792F523F678DEB1A8C0C32575BB635A8EBAC35EB6E9EDF90A8`
 - [ ] Version in title bar matches release notes
 - [ ] Tested on a PC with only .NET Framework 4.8 (not 4.8.1)
 - [ ] Source and docs archived with the release

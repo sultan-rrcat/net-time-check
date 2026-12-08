@@ -35,12 +35,17 @@ namespace NetTimeCheck
         private const string ColStatus = "status";
         private const string ColMessage = "message";
         private const string ColChecked = "checked";
+
+        private const string DetailsHint =
+            "Select a host to see the evidence behind its System Type (approx.). "
+            + "Turn on Deep identify before scanning for ports, MAC vendor, NetBIOS and SMB details.";
         private readonly Dictionary<string, string> _hostnames = new Dictionary<string, string>();
         private bool _hostNameSaveErrorShown;
         private readonly TextBox _subnetBox = new TextBox();
         private readonly NumericUpDown _thresholdBox = new NumericUpDown();
         private readonly CheckBox _autoRepeatBox = new CheckBox();
         private readonly NumericUpDown _intervalBox = new NumericUpDown();
+        private readonly CheckBox _deepIdentifyBox = new CheckBox();
         private readonly CheckBox _problemsOnlyBox = new CheckBox();
         private readonly Button _scanButton = new Button();
         private readonly Button _stopButton = new Button();
@@ -51,6 +56,7 @@ namespace NetTimeCheck
         private readonly Label _zoneClock = new Label();
 
         private readonly DataGridView _grid = new DataGridView();
+        private readonly TextBox _detailsBox = new TextBox();
         private readonly StatusStrip _statusStrip = new StatusStrip();
         private readonly Timer _clockTimer = new Timer { Interval = ClockIntervalMs };
         private readonly Stopwatch _scanWatch = new Stopwatch();
@@ -112,7 +118,7 @@ namespace NetTimeCheck
             _grid.Columns.Add(MakeColumn(ColIp, "IP", 90));
             _grid.Columns.Add(MakeColumn(ColPing, "Ping", 100));
             _grid.Columns.Add(MakeColumn(HostName, "Hostname", 60));
-            _grid.Columns.Add(MakeColumn(ColType, "Type", 70));
+            _grid.Columns.Add(MakeColumn(ColType, "System Type (approx.)", 120));
             _grid.Columns.Add(MakeColumn(ColLocal, "Remote Time (local)", 140));
             _grid.Columns.Add(MakeColumn(ColUtc, "Remote Time (UTC)", 140));
             _grid.Columns.Add(MakeColumn(ColDrift, "Drift (s)", 65));
@@ -140,18 +146,20 @@ namespace NetTimeCheck
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 4
+                RowCount = 5
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 130F));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             root.Controls.Add(BuildToolbar(), 0, 0);
             root.Controls.Add(BuildHeader(), 0, 1);
             root.Controls.Add(_grid, 0, 2);
-            root.Controls.Add(BuildStatusStrip(), 0, 3);
+            root.Controls.Add(BuildDetailsPanel(), 0, 3);
+            root.Controls.Add(BuildStatusStrip(), 0, 4);
 
             Padding = new Padding(6, 6, 6, 0);
             Controls.Add(root);
@@ -213,12 +221,40 @@ namespace NetTimeCheck
 
             bar.Controls.Add(MakeLabel("s"));
 
+            _deepIdentifyBox.Text = "Deep identify";
+            _deepIdentifyBox.AutoSize = true;
+            _deepIdentifyBox.Checked = false;
+            _deepIdentifyBox.Margin = new Padding(14, 9, 3, 3);
+            bar.Controls.Add(_deepIdentifyBox);
+
             _problemsOnlyBox.Text = "Problems only";
             _problemsOnlyBox.AutoSize = true;
             _problemsOnlyBox.Margin = new Padding(14, 9, 3, 3);
             bar.Controls.Add(_problemsOnlyBox);
 
             return bar;
+        }
+
+        private GroupBox BuildDetailsPanel()
+        {
+            GroupBox box = new GroupBox
+            {
+                Text = "Selected host details",
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 4, 0, 4),
+                Padding = new Padding(6)
+            };
+
+            _detailsBox.Dock = DockStyle.Fill;
+            _detailsBox.Multiline = true;
+            _detailsBox.ReadOnly = true;
+            _detailsBox.ScrollBars = ScrollBars.Vertical;
+            _detailsBox.BorderStyle = BorderStyle.None;
+            _detailsBox.BackColor = Color.White;
+            _detailsBox.TabStop = false;
+            _detailsBox.Text = DetailsHint;
+            box.Controls.Add(_detailsBox);
+            return box;
         }
 
         private FlowLayoutPanel BuildHeader()
@@ -287,6 +323,7 @@ namespace NetTimeCheck
             _grid.SortCompare += OnSortCompare;
             _grid.CellDoubleClick += OnCellDoubleClick;
             _grid.KeyDown += OnGridKeyDown;
+            _grid.SelectionChanged += OnSelectionChanged;
             _problemsOnlyBox.CheckedChanged += OnProblemsOnlyChanged;
             _autoRepeatBox.CheckedChanged += OnAutoRepeatChanged;
             _clockTimer.Tick += OnClockTick;
@@ -437,7 +474,8 @@ namespace NetTimeCheck
 
             PrepareRows(prefix, HostStatus.Scanning);
             Logger.Info("Scan started for " + prefix
-                + ", threshold " + (int)_thresholdBox.Value + " s");
+                + ", threshold " + (int)_thresholdBox.Value + " s"
+                + (_deepIdentifyBox.Checked ? ", deep identify on" : string.Empty));
             BeginScan(SubnetInput.BuildAddresses(prefix), "Scanning...");
         }
 
@@ -457,7 +495,8 @@ namespace NetTimeCheck
                 addresses,
                 (int)_thresholdBox.Value,
                 result => PostResult(sequence, result),
-                () => PostFinished(sequence));
+                () => PostFinished(sequence),
+                _deepIdentifyBox.Checked);
             _scanner = scanner;
             scanner.Start();
         }
@@ -565,6 +604,10 @@ namespace NetTimeCheck
             RenderRow(row, result);
             row.Visible = !_problemsOnlyBox.Checked || result.Status != HostStatus.Ok;
             UpdateCounters();
+            if (row.Selected)
+            {
+                UpdateDetails();
+            }
         }
 
         private void PrepareRows(string prefix, HostStatus initialStatus)
@@ -583,6 +626,8 @@ namespace NetTimeCheck
                 _rowsByIp[addresses[i]] = row;
                 RenderRow(row, result);
             }
+
+            UpdateDetails();
         }
 
         private void MarkUnfinishedRowsStopped()
@@ -598,6 +643,8 @@ namespace NetTimeCheck
                 result.Message = "Stopped";
                 RenderRow(_rowsByIp[result.Ip], result);
             }
+
+            UpdateDetails();
         }
 
         private void RenderRow(DataGridViewRow row, HostResult result)
@@ -609,7 +656,9 @@ namespace NetTimeCheck
 
             row.Cells[ColIp].Value = result.Ip;
             row.Cells[ColPing].Value = measured ? PingText(result) : string.Empty;
-            row.Cells[ColType].Value = measured ? DeviceText(result.Device) : string.Empty;
+            row.Cells[ColType].Value = measured && result.Classification != null
+                ? result.Classification.Label
+                : string.Empty;
             row.Cells[ColLocal].Value = result.RemoteLocal.HasValue
                 ? result.RemoteLocal.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
                 : string.Empty;
@@ -640,6 +689,8 @@ namespace NetTimeCheck
 
                 _rowsByIp[result.Ip].Visible = !problemsOnly || result.Status != HostStatus.Ok;
             }
+
+            UpdateDetails();
         }
 
         private void OnAutoRepeatChanged(object sender, EventArgs e)
@@ -871,6 +922,7 @@ namespace NetTimeCheck
             _subnetBox.Enabled = !scanning;
             _thresholdBox.Enabled = !scanning;
             _autoRepeatBox.Enabled = !scanning;
+            _deepIdentifyBox.Enabled = !scanning;
             _intervalBox.Enabled = !scanning && _autoRepeatBox.Checked;
         }
 
@@ -957,16 +1009,157 @@ namespace NetTimeCheck
                 : "Online";
         }
 
-        private static string DeviceText(DeviceKind device)
+        private void OnSelectionChanged(object sender, EventArgs e)
         {
-            switch (device)
+            UpdateDetails();
+        }
+
+        /// <summary>Shows the evidence behind the selected row's System Type.</summary>
+        private void UpdateDetails()
+        {
+            _detailsBox.Text = _grid.SelectedRows.Count == 0
+                ? DetailsHint
+                : BuildDetailsText(_grid.SelectedRows[0].Tag as HostResult);
+        }
+
+        private static string BuildDetailsText(HostResult result)
+        {
+            if (result == null)
             {
-                case DeviceKind.Windows:
-                    return "Windows";
-                case DeviceKind.Other:
-                    return "Other";
+                return DetailsHint;
+            }
+
+            if (result.Status == HostStatus.Pending || result.Status == HostStatus.Scanning)
+            {
+                return result.Ip + " - not measured yet. Start a scan.";
+            }
+
+            HostFingerprint fingerprint = result.Fingerprint ?? new HostFingerprint();
+            SystemClassification classification = result.Classification;
+
+            StringBuilder text = new StringBuilder();
+            text.Append("System type: ")
+                .Append(classification != null ? classification.Label : "Unknown")
+                .Append(" (")
+                .Append(ConfidenceText(
+                    classification != null ? classification.Confidence : Confidence.Low))
+                .AppendLine(" confidence)");
+            text.Append("Deep identify: ")
+                .AppendLine(fingerprint.DeepIdentify ? "on" : "off");
+            text.Append("Evidence: ")
+                .AppendLine(classification != null ? classification.Evidence : "none");
+
+            if (fingerprint.MacAddress.Length > 0)
+            {
+                text.Append("MAC: ").Append(fingerprint.MacAddress);
+                if (fingerprint.MacVendor.Length > 0)
+                {
+                    text.Append(" (").Append(fingerprint.MacVendor).Append(')');
+                }
+
+                text.AppendLine();
+            }
+
+            if (fingerprint.OpenPorts.Count > 0)
+            {
+                text.Append("Open ports: ").AppendLine(JoinPorts(fingerprint.OpenPorts));
+            }
+
+            if (fingerprint.NetBiosName.Length > 0 || fingerprint.NetBiosDomain.Length > 0)
+            {
+                text.Append("Detected (NetBIOS): ");
+                if (fingerprint.NetBiosName.Length > 0)
+                {
+                    text.Append(fingerprint.NetBiosName);
+                }
+
+                if (fingerprint.NetBiosDomain.Length > 0)
+                {
+                    if (fingerprint.NetBiosName.Length > 0)
+                    {
+                        text.Append(" / ");
+                    }
+
+                    text.Append(fingerprint.NetBiosDomain);
+                }
+
+                if (fingerprint.NetBiosDomainController)
+                {
+                    text.Append(" / domain controller");
+                }
+
+                text.AppendLine();
+            }
+
+            if (fingerprint.SmbName.Length > 0)
+            {
+                text.Append("Detected (SMB): ")
+                    .Append(fingerprint.SmbName)
+                    .Append(" / OS ")
+                    .Append(fingerprint.SmbVersionMajor.ToString(CultureInfo.InvariantCulture))
+                    .Append('.')
+                    .Append(fingerprint.SmbVersionMinor.ToString(CultureInfo.InvariantCulture));
+                if (fingerprint.SmbDomainController)
+                {
+                    text.Append(" / domain controller");
+                }
+
+                if (fingerprint.SmbTimeSource)
+                {
+                    text.Append(" / time source");
+                }
+
+                if (fingerprint.SmbPrintServer)
+                {
+                    text.Append(" / print server");
+                }
+
+                text.AppendLine();
+            }
+
+            text.Append("Time source: ").Append(TimeSourceText(result));
+            return text.ToString().TrimEnd();
+        }
+
+        private static string TimeSourceText(HostResult result)
+        {
+            string message = string.IsNullOrEmpty(result.Message) ? "none" : result.Message;
+            if (!result.RemoteUtc.HasValue || !result.DriftSeconds.HasValue)
+            {
+                return message;
+            }
+
+            return message + " (drift "
+                + result.DriftSeconds.Value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
+                + " s)";
+        }
+
+        private static string JoinPorts(List<int> ports)
+        {
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < ports.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(", ");
+                }
+
+                builder.Append(ports[i].ToString(CultureInfo.InvariantCulture));
+            }
+
+            return builder.ToString();
+        }
+
+        private static string ConfidenceText(Confidence confidence)
+        {
+            switch (confidence)
+            {
+                case Confidence.High:
+                    return "high";
+                case Confidence.Medium:
+                    return "medium";
                 default:
-                    return string.Empty;
+                    return "low";
             }
         }
 

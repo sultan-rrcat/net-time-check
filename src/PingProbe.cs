@@ -14,17 +14,31 @@ namespace NetTimeCheck
 
         public static bool TryPing(string ip, out int rttMs)
         {
-            return TryPing(ip, CancellationToken.None, out rttMs);
+            return TryPing(ip, CancellationToken.None, out rttMs, out int _);
+        }
+
+        public static bool TryPing(string ip, CancellationToken token, out int rttMs)
+        {
+            return TryPing(ip, token, out rttMs, out int _);
+        }
+
+        public static bool TryPing(string ip, out int rttMs, out int ttl)
+        {
+            return TryPing(ip, CancellationToken.None, out rttMs, out ttl);
         }
 
         /// <summary>
         /// Stops between attempts when cancelled, so a Stop costs at most one
-        /// in-flight timeout (1500 ms) instead of two.
+        /// in-flight timeout (1500 ms) instead of two. The TTL is the one from
+        /// the fastest reply; it is free evidence of the initial TTL (128 =
+        /// Windows, 64 = Linux/Unix or network gear, 255 = network gear).
         /// </summary>
-        public static bool TryPing(string ip, CancellationToken token, out int rttMs)
+        public static bool TryPing(string ip, CancellationToken token, out int rttMs, out int ttl)
         {
             rttMs = 0;
+            ttl = 0;
             int bestMs = int.MaxValue;
+            int bestTtl = 0;
 
             try
             {
@@ -38,6 +52,10 @@ namespace NetTimeCheck
                             && reply.RoundtripTime < bestMs)
                         {
                             bestMs = (int)reply.RoundtripTime;
+                            if (reply.Options != null)
+                            {
+                                bestTtl = reply.Options.Ttl;
+                            }
                         }
                     }
                 }
@@ -53,6 +71,7 @@ namespace NetTimeCheck
             }
 
             rttMs = bestMs;
+            ttl = bestTtl;
             return true;
         }
     }

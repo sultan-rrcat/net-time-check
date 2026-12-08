@@ -13,7 +13,7 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 5. **Single output file:** `dist\NetTimeCheck.exe`. No registry writes, and no files written next to the exe. The app writes only two persistent files, both under `%LOCALAPPDATA%\NetTimeCheck`: its daily log in `logs\` and the operator-editable hostname list `hostnames.txt` (rewritten through a transient `.tmp` file so a failed save cannot truncate it; CSV export is deferred, see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
 6. **Target runtime: .NET Framework 4.8** (built into Windows 10 1903+ and Windows 11). The `net48` targeting pack enforces this at compile time; do not reference anything newer.
 7. **Read-only tool.** It must never set, sync, or modify the time or any setting on any remote device. No `net time /set`, no NTP server mode, no writes of any kind to remote hosts.
-8. **Air-gapped safe.** No outbound connections except to addresses inside the configured /24 (ICMP, TCP 445, UDP 123). No telemetry, no update checks, no external DNS, no remote resources.
+8. **Air-gapped safe.** No outbound connections except to addresses inside the configured /24: ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, and ARP for hosts on a directly attached subnet. No telemetry, no update checks, no external DNS, no remote resources. Deep identify (the extra ports, NBSTAT, SMB server info, ARP/OUI) is opt-in and off by default.
 9. **Never block the UI thread.** All network I/O runs on worker threads or tasks; UI updates go through `Control.BeginInvoke`.
 10. **Every remote call has a hard timeout** and a try/catch. One dead host must never hang or crash the scan.
 
@@ -47,11 +47,19 @@ learn/              scratch console projects, one folder each (see docs/LEARNING
 src/Program.cs        entry point, runtime check, global exception handler
 src/MainForm.cs       all UI (code-built), event wiring
 src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
-src/PingProbe.cs      ICMP
+src/PingProbe.cs      ICMP + reply TTL
 src/TcpProbe.cs       TCP connect probe (port 445)
+src/PortScanProbe.cs  core TCP sweep for Deep identify (22/23/80/139/443/3389/9100)
+src/NetBiosProbe.cs   NBSTAT UDP 137 query/parse
+src/SmbServerInfo.cs  NetServerGetInfo level 101 (name, version, role flags)
+src/ArpProbe.cs       SendARP + on-link check
+src/OuiVendorTable.cs embedded curated MAC OUI vendor table
+src/HostFingerprint.cs evidence model for the approximate system type
+src/SystemClassifier.cs pure classification rules (TTL/ports/names/vendor)
+src/SystemClassification.cs label + confidence + evidence
 src/RemoteTod.cs      NetRemoteTOD P/Invoke (net time equivalent)
 src/NtpClient.cs      hand-written NTP v3 client (UDP 123)
-src/HostResult.cs     result model + status enum
+src/HostResult.cs     result model + status/confidence enums
 src/SubnetInput.cs    subnet textbox validation + host address list (pure)
 src/DriftMath.cs      drift calculation (pure)
 src/Logger.cs         daily log under %LOCALAPPDATA%, never next to the exe
@@ -68,7 +76,7 @@ One class per file. Namespace `NetTimeCheck`.
 
 ## 6. Working method
 1. Implement in this order, building and manually testing after each step:
-   `HostResult` -> `PingProbe` -> `TcpProbe` -> `RemoteTod` -> `NtpClient` -> `DriftMath` -> `Scanner` -> `MainForm` -> `Program`.
+   `HostResult`/`HostFingerprint` -> `PingProbe` -> `TcpProbe` -> `RemoteTod` -> `NtpClient` -> `DriftMath` -> `SystemClassifier` -> `PortScanProbe` -> `NetBiosProbe` -> `SmbServerInfo` -> `ArpProbe`/`OuiVendorTable` -> `Scanner` -> `MainForm` -> `Program`.
 2. After each step run `build.cmd`; fix **all warnings** (the project treats warnings as errors).
 3. Do not add features not listed in `docs/REQUIREMENTS.md`. If something is ambiguous, pick the safest (most read-only, most defensive) option and record it under "Open questions" in `docs/REQUIREMENTS.md`.
 4. Do not refactor unrelated files in the same change.
@@ -85,6 +93,7 @@ One class per file. Namespace `NetTimeCheck`.
 - [ ] No code path writes to a remote host.
 - [ ] No hardcoded credentials; uses the current Windows logon only.
 - [ ] No addresses outside the configured /24 are contacted.
+- [ ] Deep identify sends only the documented core probes (ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, on-link ARP); no SNMP/community strings, no reverse DNS, no nmap/raw sockets, no writes.
 - [ ] Input (subnet textbox) is validated: exactly three octets 0-255, or a full `a.b.c.0` form; reject everything else.
 - [ ] No persistent file is written by the app except the local log and the hostname file, both under `%LOCALAPPDATA%\NetTimeCheck` (the hostname save may create a transient `.tmp` in the same folder); nothing next to the exe (CSV export is deferred; see `docs/REQUIREMENTS.md`).
 - [ ] No `PackageReference` in `NetTimeCheck.csproj`.

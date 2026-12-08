@@ -34,14 +34,25 @@ namespace NetTimeCheck.Verify
             CheckHostResultDefaults();
             CheckLoggerPath();
             CheckHostNameStore();
+            CheckTtlBuckets();
+            CheckOuiVendorTable();
+            CheckNetBiosPackets();
+            CheckNetBiosParsing();
+            CheckClassifier();
+            CheckArpSubnet();
             CheckPingLoopback();
             CheckPingDeadHost();
             CheckTcpClosedPort();
+            CheckPortScanLoopback();
+            CheckNetBiosLoopback();
+            CheckSmbServerInfoLoopback();
+            CheckArpLoopback();
             CheckNtpPackets();
             CheckNtpParsing();
             CheckNtpLoopback();
             CheckRemoteTodLoopback();
             CheckScannerLoopback();
+            CheckScannerDeepLoopback();
             CheckScannerStop();
             CheckRepeatedScans();
 
@@ -183,17 +194,203 @@ namespace NetTimeCheck.Verify
             Console.WriteLine("     hostname path: " + path);
         }
 
+        private static void CheckTtlBuckets()
+        {
+            Check("U-11 TTL 64 stays 64", SystemClassifier.TtlClass(64) == 64);
+            Check("U-11 TTL 63 buckets to 64", SystemClassifier.TtlClass(63) == 64);
+            Check("U-11 TTL 128 stays 128", SystemClassifier.TtlClass(128) == 128);
+            Check("U-11 TTL 127 buckets to 128", SystemClassifier.TtlClass(127) == 128);
+            Check("U-11 TTL 255 stays 255", SystemClassifier.TtlClass(255) == 255);
+            Check("U-11 TTL 129 buckets to 255", SystemClassifier.TtlClass(129) == 255);
+            Check("U-11 missing TTL is 0", SystemClassifier.TtlClass(null) == 0);
+        }
+
+        private static void CheckOuiVendorTable()
+        {
+            Check("U-12 VMware OUI is a VM",
+                OuiVendorTable.Lookup(
+                    "00:0C:29:AA:BB:CC", out string vm, out VendorCategory vmCategory)
+                && vm == "VMware"
+                && vmCategory == VendorCategory.VirtualMachine);
+            Check("U-12 Synology OUI is storage",
+                OuiVendorTable.Lookup(
+                    "00:11:32:AA:BB:CC", out string nas, out VendorCategory nasCategory)
+                && nas == "Synology"
+                && nasCategory == VendorCategory.Storage);
+            Check("U-12 Cisco OUI is network",
+                OuiVendorTable.Lookup(
+                    "00:1B:0C:AA:BB:CC", out string cisco, out VendorCategory ciscoCategory)
+                && cisco == "Cisco"
+                && ciscoCategory == VendorCategory.Network);
+            Check("U-12 Epson OUI is a printer",
+                OuiVendorTable.Lookup(
+                    "00:00:48:AA:BB:CC", out string epson, out VendorCategory epsonCategory)
+                && epson == "Epson"
+                && epsonCategory == VendorCategory.Printer);
+            Check("U-12 unknown OUI is not vendored",
+                !OuiVendorTable.Lookup("02:00:00:00:00:01", out _, out _));
+            Check("U-12 MAC separators are ignored",
+                OuiVendorTable.Normalize("00-0c-29-aa-bb-cc") == "000C29");
+            Check("U-12 malformed MAC is rejected",
+                OuiVendorTable.Normalize("00:0C:2Z:AA") == string.Empty);
+        }
+
+        private static void CheckNetBiosPackets()
+        {
+            byte[] query = NetBiosProbe.BuildRequest();
+
+            Check("U-13 NBSTAT query is 50 bytes", query.Length == 50);
+            Check("U-13 NBSTAT name length is 0x20", query[12] == 0x20);
+            Check("U-13 NBSTAT name is the wildcard",
+                query[13] == (byte)'C' && query[14] == (byte)'K');
+            Check("U-13 NBSTAT type is 0x21",
+                query[46] == 0x00 && query[47] == 0x21);
+        }
+
+        private static void CheckNetBiosParsing()
+        {
+            byte[] reply = BuildNetBiosReply();
+
+            bool parsed = NetBiosProbe.TryParse(
+                reply,
+                out string name,
+                out string domain,
+                out bool domainController,
+                out bool fileServer);
+
+            Check("U-14 parses a node status reply", parsed);
+            Check("U-14 finds the computer name", name == "NAS01");
+            Check("U-14 finds the workgroup/domain", domain == "WORKGROUP");
+            Check("U-14 detects a domain controller", domainController);
+            Check("U-14 detects a file server", fileServer);
+            Check("U-14 rejects a short packet",
+                !NetBiosProbe.TryParse(new byte[10], out _, out _, out _, out _));
+            Check("U-14 rejects zero answers",
+                !NetBiosProbe.TryParse(new byte[50], out _, out _, out _, out _));
+        }
+
+        private static void CheckClassifier()
+        {
+            HostFingerprint windows = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 128,
+                SmbOpen = true,
+                GotTime = true,
+                TimeViaSmb = true
+            };
+            windows.OpenPorts.Add(139);
+            windows.OpenPorts.Add(3389);
+
+            SystemClassification win = SystemClassifier.Classify(windows);
+            Check("U-15 Windows signals give Windows", win.Label == "Windows");
+            Check("U-15 Windows confidence is high", win.Confidence == Confidence.High);
+            Check("U-15 evidence names the deep-identify state",
+                win.Evidence.Contains("deep identify off"));
+
+            windows.SmbDomainController = true;
+            SystemClassification dc = SystemClassifier.Classify(windows);
+            Check("U-15 DC flag gives Windows Server (DC)",
+                dc.Label == "Windows Server (DC)");
+
+            HostFingerprint linux = new HostFingerprint { Pingable = true, Ttl = 64 };
+            linux.OpenPorts.Add(22);
+            linux.OpenPorts.Add(80);
+            SystemClassification linuxResult = SystemClassifier.Classify(linux);
+            Check("U-15 SSH + TTL 64 gives Linux/Unix",
+                linuxResult.Label == "Linux/Unix");
+
+            HostFingerprint printer = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 64,
+                MacVendor = "Epson",
+                VendorCategory = VendorCategory.Printer
+            };
+            printer.OpenPorts.Add(9100);
+            SystemClassification printerResult = SystemClassifier.Classify(printer);
+            Check("U-15 printer OUI gives Printer (Epson)",
+                printerResult.Label == "Printer (Epson)");
+
+            HostFingerprint network = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 255,
+                MacVendor = "Cisco",
+                VendorCategory = VendorCategory.Network
+            };
+            network.OpenPorts.Add(23);
+            network.OpenPorts.Add(80);
+            SystemClassification networkResult = SystemClassifier.Classify(network);
+            Check("U-15 network OUI gives Network device (Cisco)",
+                networkResult.Label == "Network device (Cisco)");
+
+            HostFingerprint nas = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 64,
+                SmbOpen = true,
+                MacVendor = "Synology",
+                VendorCategory = VendorCategory.Storage
+            };
+            SystemClassification nasResult = SystemClassifier.Classify(nas);
+            Check("U-15 storage OUI gives NAS (Synology)",
+                nasResult.Label == "NAS (Synology)");
+
+            HostFingerprint vm = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 128,
+                SmbOpen = true,
+                MacVendor = "VMware",
+                VendorCategory = VendorCategory.VirtualMachine
+            };
+            SystemClassification vmResult = SystemClassifier.Classify(vm);
+            Check("U-15 VM + Windows signals gives Windows (VM)",
+                vmResult.Label == "Windows (VM)");
+
+            HostFingerprint smbOnly = new HostFingerprint
+            {
+                Pingable = true,
+                Ttl = 64,
+                SmbOpen = true
+            };
+            SystemClassification smbResult = SystemClassifier.Classify(smbOnly);
+            Check("U-15 SMB without OS signals gives SMB device",
+                smbResult.Label == "SMB device");
+
+            HostFingerprint empty = new HostFingerprint();
+            Check("U-15 no evidence gives Unknown",
+                SystemClassifier.Classify(empty).Label == "Unknown");
+        }
+
+        private static void CheckArpSubnet()
+        {
+            Check("U-16 same /24 is on-link",
+                ArpProbe.IsInSameSubnet(
+                    "200.200.200.10", "200.200.200.1", "255.255.255.0"));
+            Check("U-16 other /24 is off-link",
+                !ArpProbe.IsInSameSubnet(
+                    "200.200.201.10", "200.200.200.1", "255.255.255.0"));
+            Check("U-16 invalid mask is off-link",
+                !ArpProbe.IsInSameSubnet(
+                    "200.200.200.10", "200.200.200.1", "not-a-mask"));
+            Check("U-16 loopback is on-link",
+                ArpProbe.IsInSameSubnet("127.0.0.1", "127.0.0.1", "255.0.0.0"));
+        }
+
         private static void CheckPingLoopback()
         {
             Stopwatch watch = Stopwatch.StartNew();
-            bool up = PingProbe.TryPing("127.0.0.1", out int rtt);
+            bool up = PingProbe.TryPing("127.0.0.1", out int rtt, out int ttl);
             watch.Stop();
 
             Check("ping loopback succeeds", up);
             Check("ping loopback reports RTT", up && rtt >= 0);
+            Check("ping loopback reports a TTL", up && ttl > 0);
             Console.WriteLine(
-                string.Format("     ping 127.0.0.1: up={0}, rtt={1} ms, {2} ms total",
-                    up, rtt, watch.ElapsedMilliseconds));
+                string.Format("     ping 127.0.0.1: up={0}, rtt={1} ms, ttl={2}, {3} ms total",
+                    up, rtt, ttl, watch.ElapsedMilliseconds));
         }
 
         private static void CheckPingDeadHost()
@@ -229,6 +426,74 @@ namespace NetTimeCheck.Verify
             Console.WriteLine(
                 string.Format("     tcp 127.0.0.1:445 open={0}, {1} ms total",
                     smb, watch.ElapsedMilliseconds));
+        }
+
+        private static void CheckPortScanLoopback()
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            List<int> open = PortScanProbe.Scan(
+                "127.0.0.1", new[] { 1, 2, 3 }, 500, CancellationToken.None);
+            watch.Stop();
+
+            Check("U-17 port scan honours its budget",
+                watch.ElapsedMilliseconds < ProbeBudgetMs);
+            Check("U-17 closed ports are not open", open.Count == 0);
+            Console.WriteLine(
+                string.Format("     port scan 127.0.0.1: {0} open, {1} ms total",
+                    open.Count, watch.ElapsedMilliseconds));
+        }
+
+        private static void CheckNetBiosLoopback()
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            bool answered = NetBiosProbe.TryQuery(
+                "127.0.0.1",
+                CancellationToken.None,
+                out string name,
+                out string domain,
+                out bool domainController,
+                out bool fileServer);
+            watch.Stop();
+
+            Check("U-18 NBSTAT loopback fails fast", watch.ElapsedMilliseconds < 2000);
+            Console.WriteLine(
+                string.Format("     NBSTAT 127.0.0.1: answered={0}, name='{1}', domain='{2}', dc={3}, file={4}, {5} ms",
+                    answered, name, domain, domainController, fileServer, watch.ElapsedMilliseconds));
+        }
+
+        private static void CheckSmbServerInfoLoopback()
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            bool ok = SmbServerInfo.TryGet(
+                "127.0.0.1",
+                CancellationToken.None,
+                out string name,
+                out int major,
+                out int minor,
+                out bool domainController,
+                out bool printServer,
+                out bool timeSource);
+            watch.Stop();
+
+            Check("U-19 SMB server info returns within budget",
+                watch.ElapsedMilliseconds < ProbeBudgetMs);
+            Console.WriteLine(
+                string.Format("     NetServerGetInfo 127.0.0.1: ok={0}, name='{1}', os={2}.{3}, dc={4}, print={5}, time={6}, {7} ms",
+                    ok, name, major, minor, domainController, printServer, timeSource,
+                    watch.ElapsedMilliseconds));
+        }
+
+        private static void CheckArpLoopback()
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            bool ok = ArpProbe.TryGetMac("127.0.0.1", CancellationToken.None, out string mac);
+            watch.Stop();
+
+            Check("U-20 ARP loopback returns within budget",
+                watch.ElapsedMilliseconds < ProbeBudgetMs);
+            Console.WriteLine(
+                string.Format("     SendARP 127.0.0.1: ok={0}, mac='{1}', {2} ms total",
+                    ok, mac, watch.ElapsedMilliseconds));
         }
 
         private static void CheckNtpPackets()
@@ -366,6 +631,50 @@ namespace NetTimeCheck.Verify
                 captured.Message));
         }
 
+        private static void CheckScannerDeepLoopback()
+        {
+            HostResult captured = null;
+            bool finished = false;
+            Scanner scanner = new Scanner(
+                new[] { "127.0.0.1" },
+                5,
+                result => captured = result,
+                () => finished = true,
+                true);
+
+            Stopwatch watch = Stopwatch.StartNew();
+            scanner.Start();
+            while (!finished && watch.ElapsedMilliseconds < 15000)
+            {
+                Thread.Sleep(20);
+            }
+
+            watch.Stop();
+
+            Check("deep identify scan finishes", finished);
+            Check("deep identify returns a result", captured != null);
+            if (captured == null)
+            {
+                return;
+            }
+
+            Check("deep identify records the ping TTL", captured.Fingerprint.Ttl.HasValue);
+            Check("deep identify records a classification",
+                captured.Classification != null
+                && captured.Classification.Label.Length > 0);
+            Check("deep identify stays within budget", watch.ElapsedMilliseconds < 15000);
+
+            Console.WriteLine(string.Format(
+                "     deep 127.0.0.1: type={0} ({1}), ttl={2}, ports={3}, {4} ms",
+                captured.Classification.Label,
+                captured.Classification.Confidence,
+                captured.Fingerprint.Ttl.HasValue
+                    ? captured.Fingerprint.Ttl.Value.ToString()
+                    : "n/a",
+                captured.Fingerprint.OpenPorts.Count,
+                watch.ElapsedMilliseconds));
+        }
+
         private static void CheckScannerStop()
         {
             string[] addresses = new string[254];
@@ -494,6 +803,63 @@ namespace NetTimeCheck.Verify
             GC.WaitForPendingFinalizers();
             GC.Collect();
             process.Refresh();
+        }
+
+        private static byte[] BuildNetBiosReply()
+        {
+            List<byte> packet = new List<byte>();
+            packet.AddRange(new byte[12]);
+            packet[5] = 1;   // QDCOUNT
+            packet[7] = 1;   // ANCOUNT
+
+            // Question: wildcard "*" as a node-status name.
+            packet.Add(0x20);
+            for (int i = 0; i < 16; i++)
+            {
+                byte value = i == 0 ? (byte)'*' : (byte)0;
+                packet.Add((byte)('A' + (value >> 4)));
+                packet.Add((byte)('A' + (value & 0x0F)));
+            }
+
+            packet.Add(0x00);
+            packet.Add(0x00);
+            packet.Add(0x21);   // NBSTAT
+            packet.Add(0x00);
+            packet.Add(0x01);   // class IN
+
+            // Answer name is a pointer to the question name at offset 12.
+            packet.Add(0xC0);
+            packet.Add(0x0C);
+            packet.Add(0x00);
+            packet.Add(0x21);
+            packet.Add(0x00);
+            packet.Add(0x01);
+            packet.AddRange(new byte[4]);   // TTL
+            packet.Add(0x00);
+            packet.Add(0x49);               // RDLENGTH = 1 + 4 * 18
+            packet.Add(4);                  // entries
+
+            AddNetBiosEntry(packet, "NAS01", 0x00, false);
+            AddNetBiosEntry(packet, "WORKGROUP", 0x00, true);
+            AddNetBiosEntry(packet, "WORKGROUP", 0x1C, true);
+            AddNetBiosEntry(packet, "NAS01", 0x20, false);
+            return packet.ToArray();
+        }
+
+        private static void AddNetBiosEntry(
+            List<byte> packet,
+            string name,
+            int suffix,
+            bool group)
+        {
+            for (int i = 0; i < 15; i++)
+            {
+                packet.Add(i < name.Length ? (byte)name[i] : (byte)0);
+            }
+
+            packet.Add((byte)suffix);
+            packet.Add(group ? (byte)0x80 : (byte)0x00);
+            packet.Add(0x00);
         }
 
         private static byte[] BuildNtpResponse(DateTime utc)
