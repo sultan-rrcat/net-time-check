@@ -7,14 +7,16 @@ using System.Text;
 namespace NetTimeCheck
 {
     /// <summary>
-    /// Minimal daily log in %LOCALAPPDATA%\NetTimeCheck\logs. Nothing is written
-    /// next to the exe, and logging must never break a scan, so write failures
-    /// are swallowed on purpose.
+    /// One append-only log in %LOCALAPPDATA%\NetTimeCheck\logs. Nothing is
+    /// written next to the exe, and logging must never break a scan, so write
+    /// failures are swallowed on purpose. The file is never truncated; it is
+    /// simply appended to.
     /// </summary>
     public static class Logger
     {
         private const string AppFolderName = "NetTimeCheck";
         private const string LogFolderName = "logs";
+        private const string LogFileName = "NetTimeCheckLogs.log";
 
         private static readonly object Sync = new object();
         private static readonly string Folder = Path.Combine(
@@ -22,16 +24,10 @@ namespace NetTimeCheck
             AppFolderName,
             LogFolderName);
 
-        /// <summary>Today's log file; created by the first write.</summary>
+        /// <summary>The single log file; created by the first write.</summary>
         public static string CurrentLogPath
         {
-            get
-            {
-                string name = "log-"
-                    + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                    + ".txt";
-                return Path.Combine(Folder, name);
-            }
+            get { return Path.Combine(Folder, LogFileName); }
         }
 
         public static void Info(string message)

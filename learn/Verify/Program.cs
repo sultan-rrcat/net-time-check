@@ -52,7 +52,7 @@ namespace NetTimeCheck.Verify
             CheckNtpLoopback();
             CheckRemoteTodLoopback();
             CheckScannerLoopback();
-            CheckScannerDeepLoopback();
+            CheckScannerIdentifyLoopback();
             CheckScannerStop();
             CheckRepeatedScans();
 
@@ -138,8 +138,8 @@ namespace NetTimeCheck.Verify
                 path.StartsWith(appData, StringComparison.OrdinalIgnoreCase));
             Check("SEC-04 log is not next to the exe",
                 !path.StartsWith(exeFolder, StringComparison.OrdinalIgnoreCase));
-            Check("SEC-04 log file is dated",
-                Path.GetFileName(path).StartsWith("log-", StringComparison.Ordinal));
+            Check("SEC-04 log file is the single append-only log",
+                Path.GetFileName(path) == "NetTimeCheckLogs.log");
 
             Console.WriteLine("     log path: " + path);
         }
@@ -154,30 +154,69 @@ namespace NetTimeCheck.Verify
             Check("U-09 rejects three octets",
                 !HostNameStore.TryNormalizeIpv4("200.200.200", out _));
 
-            Dictionary<string, string> parsed = HostNameStore.Parse(new[]
+            Dictionary<string, HostNameEntry> parsed = HostNameStore.Parse(
+                "{ \"hosts\": ["
+                + " { \"ip\": \"200.200.200.10\", \"hostname\": \"core-switch\", \"control_room\": false },"
+                + " { \"ip\": \"200.200.200.2\", \"hostname\": \" edge router \", \"control_room\": \"Yes\" },"
+                + " { \"ip\": \"200.200.200.3\", \"hostname\": \"\", \"control_room\": true },"
+                + " { \"ip\": \"300.1.1.1\", \"hostname\": \"nope\", \"control_room\": false },"
+                + " { \"ip\": \"200.200.200.4\", \"hostname\": \"\" }"
+                + " ] }");
+
+            Check("U-09 parses valid hosts", parsed.Count == 3);
+            Check("U-09 trims the hostname",
+                parsed.TryGetValue("200.200.200.2", out HostNameEntry edge)
+                && edge.Name == "edge router");
+            Check("U-09 Yes counts as a control-room mark",
+                parsed.TryGetValue("200.200.200.2", out HostNameEntry marked)
+                && marked.ControlRoom);
+            Check("U-09 an empty name may stay marked",
+                parsed.TryGetValue("200.200.200.3", out HostNameEntry markedOnly)
+                && markedOnly.ControlRoom
+                && markedOnly.Name.Length == 0);
+            Check("U-09 an empty unmarked host is skipped",
+                !parsed.ContainsKey("200.200.200.4"));
+            Check("U-09 an invalid IP is skipped", !parsed.ContainsKey("300.1.1.1"));
+
+            string written = HostNameStore.BuildJson(parsed);
+            Dictionary<string, HostNameEntry> roundTrip = HostNameStore.Parse(written);
+
+            Check("U-09 output is valid JSON that parses back",
+                roundTrip.Count == parsed.Count);
+            Check("U-09 output is sorted numerically",
+                written.IndexOf("\"200.200.200.2\"", StringComparison.Ordinal)
+                   < written.IndexOf("\"200.200.200.10\"", StringComparison.Ordinal));
+            Check("U-09 round trip keeps names and marks",
+                roundTrip.TryGetValue("200.200.200.10", out HostNameEntry core)
+                && core.Name == "core-switch"
+                && !core.ControlRoom);
+
+            Dictionary<string, HostNameEntry> tricky = new Dictionary<string, HostNameEntry>();
+            tricky["200.200.200.5"] = new HostNameEntry("a\"b\\c", true);
+            Dictionary<string, HostNameEntry> trickyRoundTrip =
+                HostNameStore.Parse(HostNameStore.BuildJson(tricky));
+            Check("U-09 quotes and backslashes survive a round trip",
+                trickyRoundTrip.TryGetValue("200.200.200.5", out HostNameEntry quoted)
+                && quoted.Name == "a\"b\\c"
+                && quoted.ControlRoom);
+
+            Check("U-09 malformed JSON is rejected",
+                !HostNameStore.TryParse("{ \"hosts\": [", out _));
+            Check("U-09 wrong JSON shape is rejected",
+                !HostNameStore.TryParse("{ \"hosts\": {} }", out _));
+
+            Dictionary<string, HostNameEntry> legacy = HostNameStore.ParseLegacy(new[]
             {
                 "# comment",
                 string.Empty,
                 "200.200.200.10=core-switch",
-                " 200.200.200.2 = edge router ",
-                "not a mapping",
                 "200.200.200.3=",
-                "300.1.1.1=nope",
-                "200.200.200.10=core-switch-2"
+                "300.1.1.1=nope"
             });
-
-            Check("U-09 parses valid mappings", parsed.Count == 2);
-            Check("U-09 trims the hostname",
-                parsed.TryGetValue("200.200.200.2", out string edge) && edge == "edge router");
-            Check("U-09 last duplicate wins",
-                parsed.TryGetValue("200.200.200.10", out string core) && core == "core-switch-2");
-
-            List<string> lines = HostNameStore.BuildLines(parsed);
-            Check("U-09 output starts with a comment", lines[0].StartsWith("#", StringComparison.Ordinal));
-            Check("U-09 output is sorted numerically",
-                lines.Count == 3
-                && lines[1] == "200.200.200.2=edge router"
-                && lines[2] == "200.200.200.10=core-switch-2");
+            Check("U-09 legacy text format still reads",
+                legacy.Count == 1
+                && legacy["200.200.200.10"].Name == "core-switch"
+                && !legacy["200.200.200.10"].ControlRoom);
 
             string path = HostNameStore.FilePath;
             string appData = Environment.GetFolderPath(
@@ -188,8 +227,8 @@ namespace NetTimeCheck.Verify
                 path.StartsWith(appData, StringComparison.OrdinalIgnoreCase));
             Check("U-10 hostname file is not next to the exe",
                 !path.StartsWith(exeFolder, StringComparison.OrdinalIgnoreCase));
-            Check("U-10 hostname file is named hostnames.txt",
-                Path.GetFileName(path) == "hostnames.txt");
+            Check("U-10 hostname file is named hostnames.json",
+                Path.GetFileName(path) == "hostnames.json");
 
             Console.WriteLine("     hostname path: " + path);
         }
@@ -285,8 +324,8 @@ namespace NetTimeCheck.Verify
             SystemClassification win = SystemClassifier.Classify(windows);
             Check("U-15 Windows signals give Windows", win.Label == "Windows");
             Check("U-15 Windows confidence is high", win.Confidence == Confidence.High);
-            Check("U-15 evidence names the deep-identify state",
-                win.Evidence.Contains("deep identify off"));
+            Check("U-15 evidence names the OS signals",
+                win.Evidence.Contains("TTL 128"));
 
             windows.SmbDomainController = true;
             SystemClassification dc = SystemClassifier.Classify(windows);
@@ -631,7 +670,7 @@ namespace NetTimeCheck.Verify
                 captured.Message));
         }
 
-        private static void CheckScannerDeepLoopback()
+        private static void CheckScannerIdentifyLoopback()
         {
             HostResult captured = null;
             bool finished = false;
@@ -639,8 +678,7 @@ namespace NetTimeCheck.Verify
                 new[] { "127.0.0.1" },
                 5,
                 result => captured = result,
-                () => finished = true,
-                true);
+                () => finished = true);
 
             Stopwatch watch = Stopwatch.StartNew();
             scanner.Start();
@@ -651,21 +689,21 @@ namespace NetTimeCheck.Verify
 
             watch.Stop();
 
-            Check("deep identify scan finishes", finished);
-            Check("deep identify returns a result", captured != null);
+            Check("identification scan finishes", finished);
+            Check("identification scan returns a result", captured != null);
             if (captured == null)
             {
                 return;
             }
 
-            Check("deep identify records the ping TTL", captured.Fingerprint.Ttl.HasValue);
-            Check("deep identify records a classification",
+            Check("identification records the ping TTL", captured.Fingerprint.Ttl.HasValue);
+            Check("identification records a classification",
                 captured.Classification != null
                 && captured.Classification.Label.Length > 0);
-            Check("deep identify stays within budget", watch.ElapsedMilliseconds < 15000);
+            Check("identification stays within budget", watch.ElapsedMilliseconds < 15000);
 
             Console.WriteLine(string.Format(
-                "     deep 127.0.0.1: type={0} ({1}), ttl={2}, ports={3}, {4} ms",
+                "     identify 127.0.0.1: type={0} ({1}), ttl={2}, ports={3}, {4} ms",
                 captured.Classification.Label,
                 captured.Classification.Confidence,
                 captured.Fingerprint.Ttl.HasValue
@@ -736,12 +774,14 @@ namespace NetTimeCheck.Verify
             Check("N-03 first 50 loopback scans complete", firstBatch == 50);
             Check("N-03 second 50 loopback scans complete", secondBatch == 50);
 
-            // The first couple of hundred scans grow the thread pool and the RPC
-            // cache by a bounded amount (measured separately: +22 handles total,
-            // then flat from scan 200 to 400). A real leak keeps growing, so this
-            // guards against one handle or more per scan without chasing noise.
+            // The first batch of scans warms up the thread pool, the RPC cache
+            // and the identification probes (sockets, SendARP, NetServerGetInfo),
+            // which now always run for responsive hosts. Measured: +61 handles
+            // over the first 50 scans, then flat. A real leak keeps growing, so
+            // this guards against one handle or more per scan without chasing
+            // the one-time warmup.
             Check("N-03 handle count reaches steady state", handlesAfter - handlesMid <= 30);
-            Check("N-03 total handle growth stays bounded", handlesAfter - handlesBefore <= 60);
+            Check("N-03 total handle growth stays bounded", handlesAfter - handlesBefore <= 90);
             Check("N-03 thread growth stays small", threadsAfter - threadsBefore < 10);
 
             Console.WriteLine(string.Format(

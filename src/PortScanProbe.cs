@@ -6,7 +6,7 @@ using System.Threading;
 namespace NetTimeCheck
 {
     /// <summary>
-    /// Small read-only TCP connect sweep for Deep identify. All ports are
+    /// Small read-only TCP connect sweep for host identification. All ports are
     /// started at once and share one short deadline, so an unreachable host
     /// costs the budget once, not once per port. Refused, timed out and reset
     /// all mean closed: only a completed handshake counts as open.

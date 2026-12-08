@@ -296,11 +296,6 @@ namespace NetTimeCheck
                 builder.Append(fingerprint.TimeViaSmb ? " · NetRemoteTOD" : " · NTP");
             }
 
-            if (!fingerprint.DeepIdentify)
-            {
-                builder.Append(" · deep identify off");
-            }
-
             return builder.ToString();
         }
     }

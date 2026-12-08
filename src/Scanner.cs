@@ -19,7 +19,6 @@ namespace NetTimeCheck
 
         private readonly string[] _addresses;
         private readonly int _thresholdSeconds;
-        private readonly bool _deepIdentify;
         private readonly Action<HostResult> _onResult;
         private readonly Action _onFinished;
         private readonly SemaphoreSlim _gate =
@@ -36,12 +35,10 @@ namespace NetTimeCheck
             string[] addresses,
             int thresholdSeconds,
             Action<HostResult> onResult,
-            Action onFinished,
-            bool deepIdentify = false)
+            Action onFinished)
         {
             _addresses = addresses;
             _thresholdSeconds = thresholdSeconds;
-            _deepIdentify = deepIdentify;
             _onResult = onResult;
             _onFinished = onFinished;
             _remaining = addresses.Length;
@@ -140,7 +137,6 @@ namespace NetTimeCheck
         {
             HostResult result = new HostResult(ip);
             HostFingerprint fingerprint = result.Fingerprint;
-            fingerprint.DeepIdentify = _deepIdentify;
 
             if (token.IsCancellationRequested)
             {
@@ -191,11 +187,11 @@ namespace NetTimeCheck
                 result.Device = DeviceKind.Unknown;
             }
 
-            // Deep identify only pays for hosts that answered something; a dead
-            // host skips every extra probe.
-            if (_deepIdentify && (pingable || smbOpen || result.RemoteUtc.HasValue))
+            // Identification probes only pay for hosts that answered something;
+            // a dead host skips every extra probe.
+            if (pingable || smbOpen || result.RemoteUtc.HasValue)
             {
-                CollectDeepEvidence(result, token);
+                CollectEvidence(result, token);
                 if (token.IsCancellationRequested)
                 {
                     return null;
@@ -208,10 +204,10 @@ namespace NetTimeCheck
         }
 
         /// <summary>
-        /// Optional evidence probes. Every call has its own hard timeout and
+        /// Identification probes. Every call has its own hard timeout and
         /// observes the scan token, so one silent host cannot stall the scan.
         /// </summary>
-        private static void CollectDeepEvidence(HostResult result, CancellationToken token)
+        private static void CollectEvidence(HostResult result, CancellationToken token)
         {
             HostFingerprint fingerprint = result.Fingerprint;
 

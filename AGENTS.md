@@ -10,10 +10,10 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 2. **Language features:** modern C# up to 10 is allowed (string interpolation, `?.`, `??`, expression-bodied members, `out var`, tuples, pattern matching, `async/await`). **Do NOT use** features that need runtime support missing from .NET Framework: `Index`/`Range` (`^1`, `..`), `record` types, `init` accessors, default interface members, `System.Text.Json`, `Span<T>`-centric code. Nullable reference types are disabled; implicit usings are disabled (write explicit `using`s).
 3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files of the shipped app are `NetTimeCheck.csproj` and `app.manifest`; `learn/` scratch projects are separate and are never part of the release.
 4. **Zero dependencies.** No `<PackageReference>`, no third-party DLLs, no ILMerge/Costura, no downloaded resources. Only the framework assemblies (`System`, `System.Core`, `System.Windows.Forms`, `System.Drawing`).
-5. **Single output file:** `dist\NetTimeCheck.exe`. No registry writes, and no files written next to the exe. The app writes only two persistent files, both under `%LOCALAPPDATA%\NetTimeCheck`: its daily log in `logs\` and the operator-editable hostname list `hostnames.txt` (rewritten through a transient `.tmp` file so a failed save cannot truncate it; CSV export is deferred, see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
+5. **Single output file:** `dist\NetTimeCheck.exe`. No registry writes, and no files written next to the exe. The app writes only two persistent files, both under `%LOCALAPPDATA%\NetTimeCheck`: its append-only log `logs\NetTimeCheckLogs.log` and the operator-editable hostname list `hostnames.json` (rewritten through a transient `.tmp` file so a failed save cannot truncate it; CSV export is deferred, see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
 6. **Target runtime: .NET Framework 4.8** (built into Windows 10 1903+ and Windows 11). The `net48` targeting pack enforces this at compile time; do not reference anything newer.
 7. **Read-only tool.** It must never set, sync, or modify the time or any setting on any remote device. No `net time /set`, no NTP server mode, no writes of any kind to remote hosts.
-8. **Air-gapped safe.** No outbound connections except to addresses inside the configured /24: ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, and ARP for hosts on a directly attached subnet. No telemetry, no update checks, no external DNS, no remote resources. Deep identify (the extra ports, NBSTAT, SMB server info, ARP/OUI) is opt-in and off by default.
+8. **Air-gapped safe.** No outbound connections except to addresses inside the configured /24: ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, and ARP for hosts on a directly attached subnet. No telemetry, no update checks, no external DNS, no remote resources. The identification probes (extra ports, NBSTAT, SMB server info, ARP/OUI) always run for hosts that answered; dead hosts skip them.
 9. **Never block the UI thread.** All network I/O runs on worker threads or tasks; UI updates go through `Control.BeginInvoke`.
 10. **Every remote call has a hard timeout** and a try/catch. One dead host must never hang or crash the scan.
 
@@ -49,7 +49,7 @@ src/MainForm.cs       all UI (code-built), event wiring
 src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
 src/PingProbe.cs      ICMP + reply TTL
 src/TcpProbe.cs       TCP connect probe (port 445)
-src/PortScanProbe.cs  core TCP sweep for Deep identify (22/23/80/139/443/3389/9100)
+src/PortScanProbe.cs  core TCP sweep for identification (22/23/80/139/443/3389/9100)
 src/NetBiosProbe.cs   NBSTAT UDP 137 query/parse
 src/SmbServerInfo.cs  NetServerGetInfo level 101 (name, version, role flags)
 src/ArpProbe.cs       SendARP + on-link check
@@ -62,8 +62,8 @@ src/NtpClient.cs      hand-written NTP v3 client (UDP 123)
 src/HostResult.cs     result model + status/confidence enums
 src/SubnetInput.cs    subnet textbox validation + host address list (pure)
 src/DriftMath.cs      drift calculation (pure)
-src/Logger.cs         daily log under %LOCALAPPDATA%, never next to the exe
-src/HostNameStore.cs  operator hostnames: %LOCALAPPDATA%\NetTimeCheck\hostnames.txt (source of truth)
+src/Logger.cs         append-only log under %LOCALAPPDATA%, never next to the exe
+src/HostNameStore.cs  operator hostnames + control-room marks: %LOCALAPPDATA%\NetTimeCheck\hostnames.json (source of truth)
 ```
 One class per file. Namespace `NetTimeCheck`.
 
@@ -93,7 +93,7 @@ One class per file. Namespace `NetTimeCheck`.
 - [ ] No code path writes to a remote host.
 - [ ] No hardcoded credentials; uses the current Windows logon only.
 - [ ] No addresses outside the configured /24 are contacted.
-- [ ] Deep identify sends only the documented core probes (ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, on-link ARP); no SNMP/community strings, no reverse DNS, no nmap/raw sockets, no writes.
+- [ ] The identification probes send only the documented core probes (ICMP, TCP 22/23/80/139/443/445/3389/9100, UDP 123/137, on-link ARP); no SNMP/community strings, no reverse DNS, no nmap/raw sockets, no writes.
 - [ ] Input (subnet textbox) is validated: exactly three octets 0-255, or a full `a.b.c.0` form; reject everything else.
 - [ ] No persistent file is written by the app except the local log and the hostname file, both under `%LOCALAPPDATA%\NetTimeCheck` (the hostname save may create a transient `.tmp` in the same folder); nothing next to the exe (CSV export is deferred; see `docs/REQUIREMENTS.md`).
 - [ ] No `PackageReference` in `NetTimeCheck.csproj`.

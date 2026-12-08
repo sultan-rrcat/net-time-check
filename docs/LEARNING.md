@@ -184,8 +184,8 @@ To create a *new* project rather than build this one, see
 | `src\OuiVendorTable.cs` | A lookup table in code; why curated data beats downloads |
 | `src\SubnetInput.cs` | Validating user input, and pure functions that build the host list |
 | `src\DriftMath.cs` | Pure functions: no I/O, trivially checkable |
-| `src\Logger.cs` | File I/O that must never break the app, and where app data belongs |
-| `src\HostNameStore.cs` | Parsing a small text file, atomic saves, and a pure parser/formatter pair |
+| `src\Logger.cs` | File I/O that must never break the app, and where app data belongs (one append-only log) |
+| `src\HostNameStore.cs` | Hand-rolled JSON parsing without a package, atomic saves, and a pure parser/formatter pair |
 
 Suggested reading order for a newcomer:
 `Program.cs` -> `HostResult.cs` -> `PingProbe.cs` -> `DriftMath.cs` -> `Scanner.cs` ->

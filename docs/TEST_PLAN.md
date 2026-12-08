@@ -13,15 +13,15 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | U-04 | NTP parse of a known response | correct UTC within 1 ms | PASS 2026-12-02 (learn/Verify; also rejects short, wrong-mode, stratum 0/16) |
 | U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | PASS 2026-12-02 (learn/Verify) |
 | U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | N/A (deferred with FR-16) |
-| U-07 | Numeric IP sort | .2 before .10 | |
-| U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%`, not next to the exe, `log-yyyy-MM-dd.txt` | PASS 2026-12-02 (learn/Verify) |
-| U-09 | Hostname file parse/format: comments, blank lines, `ip=hostname`, duplicate IP, invalid IP, empty name | valid lines kept, last duplicate wins, output sorted numerically, `.007` normalized | PASS 2026-12-08 (learn/Verify) |
-| U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`, not next to the exe | PASS 2026-12-08 (learn/Verify) |
+| U-07 | Numeric IP sort | .2 before .10 | PASS 2026-12-08 (learn/Verify, U-09 output sorted) |
+| U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%\NetTimeCheck\logs`, not next to the exe, single `NetTimeCheckLogs.log` | PASS 2026-12-08 (learn/Verify) |
+| U-09 | Hostname JSON parse/format: `ip`/`hostname`/`control_room`, `"Yes"`/`true` marks, empty name with mark, invalid IP, missing key, malformed JSON, legacy `ip=hostname` lines | valid hosts kept, invalid skipped, output sorted numerically, `.007` normalized, quotes/backslashes round-trip, bad JSON rejected | PASS 2026-12-08 (learn/Verify) |
+| U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.json`, not next to the exe | PASS 2026-12-08 (learn/Verify) |
 | U-11 | TTL bucketing: 64, 63, 128, 127, 255, 129, none | 64, 64, 128, 128, 255, 255, 0 | PASS 2026-12-08 (learn/Verify) |
 | U-12 | OUI lookup: VMware, Synology, Cisco, Epson, unknown prefix; separator and malformed handling | correct vendor + category, unknown rejected | PASS 2026-12-08 (learn/Verify) |
 | U-13 | NBSTAT query build | 50 bytes, name length 0x20, wildcard `CK`, type 0x21 | PASS 2026-12-08 (learn/Verify) |
 | U-14 | NBSTAT parse: synthetic reply with name, workgroup, 0x1C DC, 0x20 file server; short/zero-answer packets | name/domain/roles found, bad packets rejected | PASS 2026-12-08 (learn/Verify) |
-| U-15 | Classifier rules: Windows, DC, Linux, printer, network, NAS, VM, SMB only, no evidence | expected labels/confidence, deep-off evidence | PASS 2026-12-08 (learn/Verify) |
+| U-15 | Classifier rules: Windows, DC, Linux, printer, network, NAS, VM, SMB only, no evidence | expected labels/confidence, TTL evidence | PASS 2026-12-08 (learn/Verify) |
 | U-16 | On-link check: same /24, other /24, invalid mask, loopback | same/loopback true, others false | PASS 2026-12-08 (learn/Verify) |
 | U-17 | Port scan of closed loopback ports with a 500 ms budget | no open ports, returns within budget | PASS 2026-12-08 (learn/Verify) |
 | U-18 | NBSTAT loopback with no service | fails within 2 s, no exception | PASS 2026-12-08 (learn/Verify) |
@@ -50,43 +50,47 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | F-17 | Change subnet to another /24 and scan | uses new prefix; no contact with old one | |
 | F-18 | Sort by each column | sorts correctly; IP numerically, Ping blank then Online by RTT then Offline, drift numerically | |
 | F-19 | Problems-only filter | hides OK rows, counters unchanged | |
-| F-20 | Click **Show logs** after a scan | today's log opens; contains start/stop/complete lines; no file next to the exe | |
-| F-21 | Edit a Hostname cell, close the app, restart | name is still in the grid; `hostnames.txt` contains the matching `ip=hostname` line | |
-| F-22 | Hand-edit `hostnames.txt` while the app is closed (add a mapping, a comment, a malformed line), then start | grid shows the valid mapping; bad lines are ignored; no crash | |
-| F-23 | Clear a Hostname cell and restart | name is gone from the grid and from the file | |
+| F-20 | Click **Show logs** after a scan | the single `NetTimeCheckLogs.log` opens; contains start/stop/complete lines; no file next to the exe | |
+| F-21 | Edit a Hostname cell, close the app, restart | name is still in the grid; `hostnames.json` contains the matching `ip`/`hostname` entry | |
+| F-22 | Hand-edit `hostnames.json` while the app is closed (add a mapping, set `control_room`, add a malformed line), then start | grid shows the valid entries; bad lines ignored with one warning; no crash | |
+| F-23 | Clear a Hostname cell and restart | name is gone from the grid and from the file (a control-room mark alone is kept) | |
 | F-24 | Check Message on a Windows host and an NTP host | `NetRemoteTOD / SMB (445)` and `NTP / UDP (123)` respectively | |
 | F-25 | Check Ping column before, during and after a scan | blank before; `Online (n ms)` for a reply; `Offline` for no ICMP reply | |
 | F-26 | Check row colors after a scan | light green OK, light red DRIFT, light yellow PING ONLY / ACCESS DENIED / ERROR, light grey UNREACHABLE; white before scan | |
-| F-27 | Deep identify off (default) on a mixed scan | System Type still uses TTL/SMB/time; no TCP 22/23/80/139/443/3389/9100, UDP 137 or SendARP traffic in a capture | |
-| F-28 | Deep identify on, Windows 10/11 host | `Windows` with medium/high confidence; details list TTL, MAC/vendor, open ports and any NetBIOS/SMB info | |
-| F-29 | Deep identify on, Linux host with SSH | `Linux/Unix` (or `Linux (VM)` in a VM); details show port 22 and the Linux TTL | |
-| F-30 | Deep identify on, switch/printer/NAS | `Network device (Vendor)`, `Printer (Vendor)` or `NAS (Vendor)` when the OUI or ports support it; evidence line matches | |
-| F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details panel only; `hostnames.txt` and the Hostname cell are unchanged | |
-| F-32 | Enable Deep identify, close and restart the app | checkbox is off again; no extra probes are sent until enabled | |
-| F-33 | Stop during a Deep identify scan | stops within 3 s; finished rows keep their values | |
+| F-27 | Identification is always on: capture any mixed scan | TCP 22/23/80/139/443/3389/9100, UDP 137 and SendARP appear for hosts that answered; dead hosts get only ICMP | |
+| F-28 | Identification, Windows 10/11 host | `Windows` with medium/high confidence; details list TTL, MAC/vendor, open ports and any NetBIOS/SMB info | |
+| F-29 | Identification, Linux host with SSH | `Linux/Unix` (or `Linux (VM)` in a VM); details show port 22 and the Linux TTL | |
+| F-30 | Identification, switch/printer/NAS | `Network device (Vendor)`, `Printer (Vendor)` or `NAS (Vendor)` when the OUI or ports support it; evidence line matches | |
+| F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details panel only; `hostnames.json` and the Hostname cell are unchanged | |
+| F-32 | Auto-repeat defaults | checkbox off at every start; interval shows 60 s | |
+| F-33 | Stop during a scan with identification probes | stops within 3 s; finished rows keep their values | |
 | F-34 | Select different rows after a scan | details panel follows the selected row; sorting does not break it | |
+| F-35 | Set `control_room: true` for one host, restart | its Hostname shows `* name` even with the filter off; ticking **Control room PCs** hides every other row; both filters together show only marked non-OK hosts | |
+| F-36 | Clear the name of a marked host | `*` stays; the entry stays in `hostnames.json` with an empty `hostname` | |
+| F-37 | Click **Hide details** then **Show details** | panel shrinks to just the button, grid grows; expanding restores the text; state is not persisted across restarts | |
+| F-38 | Hand-edit `hostnames.json` while the app is open, then click **Scan** (or wait for auto-repeat) | new names/marks appear at the start of that scan; the log gains no per-scan "loaded" line | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, and ARP inside the subnet; no DNS, nothing outside it. With Deep identify: also TCP 22/23/80/139/443/3389/9100 and UDP 137, still only inside the subnet | |
+| N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, TCP 22/23/80/139/443/3389/9100, UDP 137 and ARP, all inside the subnet; no DNS, nothing outside it | |
 | N-02 | Packet capture: any write operation to remote | none | |
-| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-02 (learn/Verify, loopback: 100 scans 420->440 handles, threads flat; 400-scan run plateaus at +22) |
+| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-08 (learn/Verify, loopback: 100 scans 447->508->513 handles, threads flat after warm-up) |
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
 | N-05 | Start on Win11 | runs | |
 | N-06 | Run as standard user (non-admin) | runs fully | |
 | N-07 | 125% and 150% DPI | no clipped controls | |
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
-| N-09 | Exe file size | under 1 MB | PASS 2026-12-08 (68,608 bytes) |
+| N-09 | Exe file size | under 1 MB | PASS 2026-12-08 (74,752 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
-| N-11 | Watch file writes during a scan and a hostname edit | only `%LOCALAPPDATA%\NetTimeCheck\logs` and `hostnames.txt` are written (plus a transient `.tmp` during the save); nothing next to the exe | |
-| N-12 | Make `hostnames.txt` read-only, then edit a name | one warning with the path; the name still applies to the current run; scan still works | |
-| N-13 | Deep identify off on a packet capture | no extra TCP ports, no UDP 137, no SendARP; only the base ICMP/TCP 445/UDP 123 traffic | |
+| N-11 | Watch file writes during a scan and a hostname edit | only `%LOCALAPPDATA%\NetTimeCheck\logs\NetTimeCheckLogs.log` and `hostnames.json` are written (plus a transient `.tmp` during the save); nothing next to the exe | |
+| N-12 | Make `hostnames.json` read-only, then edit a name | one warning with the path; the name still applies to the current run; scan still works | |
+| N-13 | Packet capture focused on a dead IP | only ICMP echo requests reach it; no TCP/UDP identification probes or ARP are sent to hosts that never answered | |
 
 ## 4. Release checklist
 - [ ] `build.cmd` zero warnings
 - [ ] All tests above PASS or have a documented waiver
-- [ ] SHA-256 recorded: `F3B704CADA82BD792F523F678DEB1A8C0C32575BB635A8EBAC35EB6E9EDF90A8`
+- [ ] SHA-256 recorded: `BB8F490524FE2510E4C5BDFE971C8B1789EB0F73B4BB4135341A4868A30F6604`
 - [ ] Version in title bar matches release notes
 - [ ] Tested on a PC with only .NET Framework 4.8 (not 4.8.1)
 - [ ] Source and docs archived with the release

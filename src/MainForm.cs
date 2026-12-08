@@ -21,9 +21,15 @@ namespace NetTimeCheck
         private const string DefaultPrefix = "200.200.200";
         private const int DefaultThresholdSeconds = 5;
         private const int MaxThresholdSeconds = 3600;
-        private const int DefaultRepeatSeconds = 30;
+        private const int DefaultRepeatSeconds = 60;
         private const int MinRepeatSeconds = 10;
         private const int ClockIntervalMs = 1000;
+
+        // Details panel: one fixed-height row that can collapse to just its button.
+        private const int DetailsRowIndex = 3;
+        private const int DetailsExpandedHeight = 130;
+        private const int DetailsCollapsedHeight = 46;
+        private const string ControlRoomMarker = "*";
 
         private const string ColIp = "ip";
         private const string ColPing = "ping";
@@ -38,15 +44,16 @@ namespace NetTimeCheck
 
         private const string DetailsHint =
             "Select a host to see the evidence behind its System Type (approx.). "
-            + "Turn on Deep identify before scanning for ports, MAC vendor, NetBIOS and SMB details.";
-        private readonly Dictionary<string, string> _hostnames = new Dictionary<string, string>();
+            + "Control-room PCs are marked with * and listed in hostnames.json.";
+        private readonly Dictionary<string, HostNameEntry> _hostnames =
+            new Dictionary<string, HostNameEntry>();
         private bool _hostNameSaveErrorShown;
         private readonly TextBox _subnetBox = new TextBox();
         private readonly NumericUpDown _thresholdBox = new NumericUpDown();
         private readonly CheckBox _autoRepeatBox = new CheckBox();
         private readonly NumericUpDown _intervalBox = new NumericUpDown();
-        private readonly CheckBox _deepIdentifyBox = new CheckBox();
         private readonly CheckBox _problemsOnlyBox = new CheckBox();
+        private readonly CheckBox _controlRoomOnlyBox = new CheckBox();
         private readonly Button _scanButton = new Button();
         private readonly Button _stopButton = new Button();
         private readonly Button _logsButton = new Button();
@@ -57,6 +64,7 @@ namespace NetTimeCheck
 
         private readonly DataGridView _grid = new DataGridView();
         private readonly TextBox _detailsBox = new TextBox();
+        private readonly Button _detailsToggle = new Button();
         private readonly StatusStrip _statusStrip = new StatusStrip();
         private readonly Timer _clockTimer = new Timer { Interval = ClockIntervalMs };
         private readonly Stopwatch _scanWatch = new Stopwatch();
@@ -73,6 +81,9 @@ namespace NetTimeCheck
         private ToolStripStatusLabel _progressLabel;
         private ToolStripStatusLabel _durationLabel;
 
+        private TableLayoutPanel _rootLayout;
+        private bool _detailsCollapsed;
+
         private Scanner _scanner;
         private bool _scanRunning;
         private int _scanSequence;
@@ -87,7 +98,7 @@ namespace NetTimeCheck
             AutoScaleMode = AutoScaleMode.Dpi;
 
             BuildGrid();
-            LoadHostNames();
+            LoadHostNames(true);
             BuildLayout();
             PrepareRows(DefaultPrefix, HostStatus.Pending);
             WireEvents();
@@ -152,7 +163,7 @@ namespace NetTimeCheck
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 130F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, DetailsExpandedHeight));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             root.Controls.Add(BuildToolbar(), 0, 0);
@@ -163,6 +174,7 @@ namespace NetTimeCheck
 
             Padding = new Padding(6, 6, 6, 0);
             Controls.Add(root);
+            _rootLayout = root;
         }
 
         private FlowLayoutPanel BuildToolbar()
@@ -221,30 +233,21 @@ namespace NetTimeCheck
 
             bar.Controls.Add(MakeLabel("s"));
 
-            _deepIdentifyBox.Text = "Deep identify";
-            _deepIdentifyBox.AutoSize = true;
-            _deepIdentifyBox.Checked = false;
-            _deepIdentifyBox.Margin = new Padding(14, 9, 3, 3);
-            bar.Controls.Add(_deepIdentifyBox);
-
             _problemsOnlyBox.Text = "Problems only";
             _problemsOnlyBox.AutoSize = true;
             _problemsOnlyBox.Margin = new Padding(14, 9, 3, 3);
             bar.Controls.Add(_problemsOnlyBox);
+
+            _controlRoomOnlyBox.Text = "Control room PCs";
+            _controlRoomOnlyBox.AutoSize = true;
+            _controlRoomOnlyBox.Margin = new Padding(14, 9, 3, 3);
+            bar.Controls.Add(_controlRoomOnlyBox);
 
             return bar;
         }
 
         private GroupBox BuildDetailsPanel()
         {
-            GroupBox box = new GroupBox
-            {
-                Text = "Selected host details",
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, 4, 0, 4),
-                Padding = new Padding(6)
-            };
-
             _detailsBox.Dock = DockStyle.Fill;
             _detailsBox.Multiline = true;
             _detailsBox.ReadOnly = true;
@@ -253,7 +256,37 @@ namespace NetTimeCheck
             _detailsBox.BackColor = Color.White;
             _detailsBox.TabStop = false;
             _detailsBox.Text = DetailsHint;
-            box.Controls.Add(_detailsBox);
+
+            _detailsToggle.Text = "Hide details";
+            _detailsToggle.Dock = DockStyle.Fill;
+            _detailsToggle.TextAlign = ContentAlignment.MiddleLeft;
+            _detailsToggle.Padding = new Padding(6, 0, 0, 0);
+            _detailsToggle.FlatStyle = FlatStyle.Flat;
+            _detailsToggle.FlatAppearance.BorderSize = 0;
+            _detailsToggle.TabStop = false;
+
+            TableLayoutPanel panel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            panel.Controls.Add(_detailsToggle, 0, 0);
+            panel.Controls.Add(_detailsBox, 0, 1);
+
+            GroupBox box = new GroupBox
+            {
+                Text = "Selected host details",
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 4, 0, 4),
+                Padding = new Padding(6)
+            };
+            box.Controls.Add(panel);
             return box;
         }
 
@@ -325,15 +358,17 @@ namespace NetTimeCheck
             _grid.KeyDown += OnGridKeyDown;
             _grid.SelectionChanged += OnSelectionChanged;
             _problemsOnlyBox.CheckedChanged += OnProblemsOnlyChanged;
+            _controlRoomOnlyBox.CheckedChanged += OnControlRoomOnlyChanged;
+            _detailsToggle.Click += OnDetailsToggleClick;
             _autoRepeatBox.CheckedChanged += OnAutoRepeatChanged;
             _clockTimer.Tick += OnClockTick;
             _grid.CellEndEdit += OnCellEndEdit;
         }
 
-        private void LoadHostNames()
+        private void LoadHostNames(bool log)
         {
             _hostnames.Clear();
-            foreach (KeyValuePair<string, string> pair in HostNameStore.Load())
+            foreach (KeyValuePair<string, HostNameEntry> pair in HostNameStore.Load(log))
             {
                 _hostnames[pair.Key] = pair.Value;
             }
@@ -361,29 +396,49 @@ namespace NetTimeCheck
 
             string text = Convert.ToString(row.Cells[HostName].Value, CultureInfo.InvariantCulture);
             text = (text ?? string.Empty).Trim();
+            if (text.StartsWith(ControlRoomMarker, StringComparison.Ordinal))
+            {
+                // The marker is display-only; the flag lives in hostnames.json.
+                text = text.Substring(ControlRoomMarker.Length).Trim();
+            }
 
-            string existing;
-            bool hadName = _hostnames.TryGetValue(result.Ip, out existing);
+            HostNameEntry existing;
+            bool hadEntry = _hostnames.TryGetValue(result.Ip, out existing);
+            bool controlRoom = existing != null && existing.ControlRoom;
+
             if (text.Length == 0)
             {
-                if (!hadName)
+                if (!hadEntry)
                 {
                     return;
                 }
 
-                _hostnames.Remove(result.Ip);
+                if (controlRoom)
+                {
+                    // Keep the mark even when the name is cleared.
+                    _hostnames[result.Ip] = new HostNameEntry(string.Empty, true);
+                }
+                else
+                {
+                    _hostnames.Remove(result.Ip);
+                }
             }
             else
             {
-                if (hadName && string.Equals(existing, text, StringComparison.Ordinal))
+                if (hadEntry
+                    && existing != null
+                    && existing.ControlRoom == controlRoom
+                    && string.Equals(existing.Name, text, StringComparison.Ordinal))
                 {
                     return;
                 }
 
-                _hostnames[result.Ip] = text;
+                _hostnames[result.Ip] = new HostNameEntry(text, controlRoom);
             }
 
-            row.Cells[HostName].Value = text;   // show the trimmed value that was saved
+            // Show the trimmed value, including the control-room marker.
+            RenderRow(row, result);
+            ApplyRowVisibility();
 
             string error;
             if (!HostNameStore.Save(_hostnames, out error))
@@ -472,10 +527,13 @@ namespace NetTimeCheck
                 return;
             }
 
+            // Pick up hand-edited names and control-room marks without logging
+            // on every auto-repeat.
+            LoadHostNames(false);
+
             PrepareRows(prefix, HostStatus.Scanning);
             Logger.Info("Scan started for " + prefix
-                + ", threshold " + (int)_thresholdBox.Value + " s"
-                + (_deepIdentifyBox.Checked ? ", deep identify on" : string.Empty));
+                + ", threshold " + (int)_thresholdBox.Value + " s");
             BeginScan(SubnetInput.BuildAddresses(prefix), "Scanning...");
         }
 
@@ -495,8 +553,7 @@ namespace NetTimeCheck
                 addresses,
                 (int)_thresholdBox.Value,
                 result => PostResult(sequence, result),
-                () => PostFinished(sequence),
-                _deepIdentifyBox.Checked);
+                () => PostFinished(sequence));
             _scanner = scanner;
             scanner.Start();
         }
@@ -602,7 +659,7 @@ namespace NetTimeCheck
 
             row.Tag = result;
             RenderRow(row, result);
-            row.Visible = !_problemsOnlyBox.Checked || result.Status != HostStatus.Ok;
+            row.Visible = IsRowVisible(result);
             UpdateCounters();
             if (row.Selected)
             {
@@ -622,11 +679,12 @@ namespace NetTimeCheck
 
                 DataGridViewRow row = _gridRows[i];
                 row.Tag = result;
-                row.Visible = true;
+                row.Visible = false;
                 _rowsByIp[addresses[i]] = row;
                 RenderRow(row, result);
             }
 
+            ApplyRowVisibility();
             UpdateDetails();
         }
 
@@ -644,13 +702,27 @@ namespace NetTimeCheck
                 RenderRow(_rowsByIp[result.Ip], result);
             }
 
+            ApplyRowVisibility();
             UpdateDetails();
         }
 
         private void RenderRow(DataGridViewRow row, HostResult result)
         {
-            string name;
-            row.Cells[HostName].Value = _hostnames.TryGetValue(result.Ip, out name) ? name : string.Empty;
+            HostNameEntry entry = null;
+            string name = string.Empty;
+            if (_hostnames.TryGetValue(result.Ip, out entry) && entry != null)
+            {
+                name = entry.Name;
+                if (entry.ControlRoom)
+                {
+                    name = name.Length == 0
+                        ? ControlRoomMarker
+                        : ControlRoomMarker + " " + name;
+                }
+            }
+
+            row.Cells[HostName].Value = name;
+
             bool measured = result.Status != HostStatus.Pending
                 && result.Status != HostStatus.Scanning;
 
@@ -679,7 +751,46 @@ namespace NetTimeCheck
 
         private void OnProblemsOnlyChanged(object sender, EventArgs e)
         {
-            bool problemsOnly = _problemsOnlyBox.Checked;
+            ApplyRowVisibility();
+            UpdateDetails();
+        }
+
+        private void OnControlRoomOnlyChanged(object sender, EventArgs e)
+        {
+            ApplyRowVisibility();
+            UpdateDetails();
+        }
+
+        /// <summary>True when the host is marked as a control-room PC in hostnames.json.</summary>
+        private bool IsControlRoom(string ip)
+        {
+            HostNameEntry entry;
+            return _hostnames.TryGetValue(ip, out entry) && entry != null && entry.ControlRoom;
+        }
+
+        /// <summary>Applies the two row filters: control-room first, then problems-only.</summary>
+        private bool IsRowVisible(HostResult result)
+        {
+            if (result == null)
+            {
+                return false;
+            }
+
+            if (_controlRoomOnlyBox.Checked && !IsControlRoom(result.Ip))
+            {
+                return false;
+            }
+
+            if (_problemsOnlyBox.Checked && result.Status == HostStatus.Ok)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private void ApplyRowVisibility()
+        {
             foreach (HostResult result in _results)
             {
                 if (result == null)
@@ -687,10 +798,34 @@ namespace NetTimeCheck
                     continue;
                 }
 
-                _rowsByIp[result.Ip].Visible = !problemsOnly || result.Status != HostStatus.Ok;
+                DataGridViewRow row;
+                if (_rowsByIp.TryGetValue(result.Ip, out row) && row != null)
+                {
+                    row.Visible = IsRowVisible(result);
+                }
             }
+        }
 
-            UpdateDetails();
+        private void OnDetailsToggleClick(object sender, EventArgs e)
+        {
+            SetDetailsCollapsed(!_detailsCollapsed);
+        }
+
+        /// <summary>
+        /// Hides the details text and shrinks the panel row to just the toggle
+        /// button, so the grid can use the space.
+        /// </summary>
+        private void SetDetailsCollapsed(bool collapsed)
+        {
+            _detailsCollapsed = collapsed;
+            _detailsBox.Visible = !collapsed;
+            _detailsToggle.Text = collapsed ? "Show details" : "Hide details";
+
+            if (_rootLayout != null)
+            {
+                _rootLayout.RowStyles[DetailsRowIndex].Height =
+                    collapsed ? DetailsCollapsedHeight : DetailsExpandedHeight;
+            }
         }
 
         private void OnAutoRepeatChanged(object sender, EventArgs e)
@@ -922,7 +1057,6 @@ namespace NetTimeCheck
             _subnetBox.Enabled = !scanning;
             _thresholdBox.Enabled = !scanning;
             _autoRepeatBox.Enabled = !scanning;
-            _deepIdentifyBox.Enabled = !scanning;
             _intervalBox.Enabled = !scanning && _autoRepeatBox.Checked;
         }
 
@@ -1017,12 +1151,16 @@ namespace NetTimeCheck
         /// <summary>Shows the evidence behind the selected row's System Type.</summary>
         private void UpdateDetails()
         {
-            _detailsBox.Text = _grid.SelectedRows.Count == 0
+            HostResult result = _grid.SelectedRows.Count == 0
+                ? null
+                : _grid.SelectedRows[0].Tag as HostResult;
+
+            _detailsBox.Text = result == null
                 ? DetailsHint
-                : BuildDetailsText(_grid.SelectedRows[0].Tag as HostResult);
+                : BuildDetailsText(result, IsControlRoom(result.Ip));
         }
 
-        private static string BuildDetailsText(HostResult result)
+        private static string BuildDetailsText(HostResult result, bool controlRoom)
         {
             if (result == null)
             {
@@ -1044,8 +1182,7 @@ namespace NetTimeCheck
                 .Append(ConfidenceText(
                     classification != null ? classification.Confidence : Confidence.Low))
                 .AppendLine(" confidence)");
-            text.Append("Deep identify: ")
-                .AppendLine(fingerprint.DeepIdentify ? "on" : "off");
+            text.Append("Control room PC: ").AppendLine(controlRoom ? "yes" : "no");
             text.Append("Evidence: ")
                 .AppendLine(classification != null ? classification.Evidence : "none");
 

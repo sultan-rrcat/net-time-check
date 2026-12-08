@@ -14,14 +14,14 @@ namespace NetTimeCheck
     }
 
     /// <summary>
-    /// Evidence collected about one host. With Deep identify off only the free
-    /// signals are filled (TTL, SMB, time source); the other fields stay empty.
+    /// Evidence collected about one host. The free signals (TTL, SMB, time
+    /// source) are always filled; the other fields come from the extra
+    /// identification probes that run for hosts that answered.
     /// This type is a plain data holder so the classifier stays pure and easy to
     /// check in learn/Verify.
     /// </summary>
     public class HostFingerprint
     {
-        public bool DeepIdentify { get; set; }
         public bool Pingable { get; set; }
         public int? Ttl { get; set; }
         public bool SmbOpen { get; set; }

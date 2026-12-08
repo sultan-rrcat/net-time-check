@@ -19,7 +19,7 @@ DataGridView (254 rows)  +  status bar counters
 3a. smbOpen:   RemoteTod.Get(ip) -> utc, tzOffsetMin, error code
 3b. !smbOpen:  NtpClient.Query(ip) -> utc, offset
 4. DriftMath.Compute(...)       -> driftSeconds
-5. Deep identify only, and only if the host answered:
+5. Identification probes, only for hosts that answered:
    ArpProbe -> MAC/OUI; PortScanProbe -> core ports;
    NetBiosProbe -> name/domain/roles; SmbServerInfo -> name/version/type
 6. SystemClassifier.Classify(fingerprint) -> label, confidence, evidence
@@ -33,7 +33,7 @@ Fields: `Ip, Pingable, RttMs, Device, Fingerprint, Classification, RemoteUtc (Da
 `HostStatus`: `Pending, Scanning, Ok, Drift, PingOnly, AccessDenied, Unreachable, Error`.
 `DeviceKind`: `Unknown, Windows, Other` (kept for the TOD/NTP routing path).
 `Confidence`: `Low, Medium, High`.
-`Fingerprint` (`HostFingerprint`) holds the free signals (TTL, SMB open, time source) plus the Deep identify evidence (open ports, NetBIOS name/domain/roles, SMB name/version/type, MAC/vendor). `Classification` is the immutable `SystemClassification` (label, confidence, evidence). A new row starts as `Pending` / `Unknown` / `Unknown` with the nullable fields unset.
+`Fingerprint` (`HostFingerprint`) holds the free signals (TTL, SMB open, time source) plus the identification evidence (open ports, NetBIOS name/domain/roles, SMB name/version/type, MAC/vendor). `Classification` is the immutable `SystemClassification` (label, confidence, evidence). A new row starts as `Pending` / `Unknown` / `Unknown` with the nullable fields unset.
 
 ### SubnetInput (pure)
 `TryParse(text, out prefix)` accepts `a.b.c` or `a.b.c.0` (each octet 0-255, network octet must be 0) and returns the normalized `a.b.c`; everything else is rejected. `BuildAddresses(prefix)` returns `x.x.x.1` through `x.x.x.254` (254 entries) and throws `ArgumentException` for an invalid prefix. MainForm validates with `TryParse` before scanning, so no address outside the /24 can ever be built.
@@ -42,18 +42,18 @@ Fields: `Ip, Pingable, RttMs, Device, Fingerprint, Classification, RemoteUtc (Da
 `TryPing(ip, out rttMs, out ttl)` and the token overload, 2 attempts of 1500 ms, best RTT kept. The TTL comes from the reply that produced the best RTT and is free evidence of the initial TTL (128 = Windows family, 64 = Linux/Unix or network gear, 255 = network gear). Never throws: `PingException` and all-failed attempts return `false`. Dispose the `Ping` object. The overload taking a `CancellationToken` stops between attempts, so Stop costs at most one in-flight timeout.
 
 ### TcpProbe
-`IsOpen(ip, port, token)`, `TcpClient.BeginConnect` + `WaitHandle.WaitAny(connect, token.WaitHandle, 2000)`; close the client and the wait handle in `finally`. A cancelled token aborts the pending connect immediately instead of waiting out the timeout. Refused/timeout/`SocketException` all mean closed. `SmbPort = 445` is probed for the time path; the extra core ports are in `PortScanProbe` and only run with Deep identify.
+`IsOpen(ip, port, token)`, `TcpClient.BeginConnect` + `WaitHandle.WaitAny(connect, token.WaitHandle, 2000)`; close the client and the wait handle in `finally`. A cancelled token aborts the pending connect immediately instead of waiting out the timeout. Refused/timeout/`SocketException` all mean closed. `SmbPort = 445` is probed for the time path; the extra core ports are in `PortScanProbe`.
 
-### PortScanProbe (Deep identify)
+### PortScanProbe
 `Scan(ip, token)` starts all core ports (22, 23, 80, 139, 443, 3389, 9100) at once and gives the whole set one 700 ms deadline, so an unreachable host pays the budget once, not once per port. It polls `IAsyncResult.IsCompleted` every 10 ms, records only handshakes that complete, and closes every pending socket in `finally`. The token is checked in the loop, so Stop returns quickly.
 
-### NetBiosProbe (Deep identify)
-NBSTAT query to UDP 137, 500 ms budget, `Socket.Poll(50 ms)` slices so Stop is never blocked long. The 50-byte query is the wildcard name `*` encoded as 32 characters + type `0x21` + class IN. The parser walks the DNS-compressed answer and reads the 18-byte node entries: suffix `0x00` unique = computer name, `0x00` group = workgroup/domain, `0x1C` = domain controller, `0x20` = file server. Name and domain are display-only; they never touch `hostnames.txt`. `BuildRequest` and `TryParse` are public and socket-free for learn/Verify.
+### NetBiosProbe
+NBSTAT query to UDP 137, 500 ms budget, `Socket.Poll(50 ms)` slices so Stop is never blocked long. The 50-byte query is the wildcard name `*` encoded as 32 characters + type `0x21` + class IN. The parser walks the DNS-compressed answer and reads the 18-byte node entries: suffix `0x00` unique = computer name, `0x00` group = workgroup/domain, `0x1C` = domain controller, `0x20` = file server. Name and domain are display-only; they never touch `hostnames.json`. `BuildRequest` and `TryParse` are public and socket-free for learn/Verify.
 
-### SmbServerInfo (Deep identify)
+### SmbServerInfo
 `NetServerGetInfo(level 101)` on `netapi32.dll` for hosts with 445 open. Returns server name, reported OS major/minor, and `SV_TYPE_*` role flags (domain controller 0x8/0x10, time source 0x20, print queue 0x200). Like `RemoteTOD`, it runs on a background thread with a 1.5 s hard timeout and a 50 ms token poll; the buffer is freed with `NetApiBufferFree` in `finally`. Access denied or any other error is simply missing evidence.
 
-### ArpProbe / OuiVendorTable (Deep identify)
+### ArpProbe / OuiVendorTable
 `SendARP` from `iphlpapi.dll`, only for targets in a subnet this PC is directly attached to (`IsOnLink` compares the target and each local IPv4 address under its mask). Off-link hosts are skipped because the gateway's MAC would mislabel the device. `SendARP` has no timeout argument, so it uses the same abandoned-background-thread pattern with a 1 s boundary. `OuiVendorTable` maps the first three octets to a curated vendor + category (VM, network, printer, storage, computer); a miss is normal and only means "not in the table".
 
 ### SystemClassifier (pure)
@@ -114,19 +114,20 @@ For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them t
 - Auto-repeat: the 1 s UI timer starts a new scan only when no scan is running and the chosen interval has elapsed. An invalid subnet turns auto-repeat off instead of popping a timer-driven dialog.
 - Publishes `HostResult` to the UI via `BeginInvoke`; guards for form disposed. One host's exception becomes that row's ERROR, never a scan failure.
 - Access-denied results are counted (`Interlocked`) and written as one summary line at the end of the scan, not one line per host: a subnet where SMB answers but time queries are denied would otherwise produce up to 254 file appends, and the grid already shows each host's message.
-- Deep identify is a constructor flag from the UI checkbox. When off, no extra probes are sent and only the free TTL/SMB/time evidence is classified. When on, the extra stage runs only for hosts that answered ping, 445 or a time query, so a dead host never pays for it. Each probe has its own hard timeout and observes the token; the classifier runs in the worker, never on the UI thread.
+- Identification probes always run for hosts that answered ping, 445 or a time query, so a dead host never pays for them. Each probe has its own hard timeout and observes the token; the classifier runs in the worker, never on the UI thread.
 
 ### MainForm
 - Built from a `TableLayoutPanel` (toolbar, header clock, grid, status strip), so resizing and DPI scaling are deterministic; no absolute positions.
-- Top panel: subnet textbox (default `200.200.200`), threshold numeric (0-3600), Scan/Stop/Show logs, auto-repeat checkbox + interval (min 10 s), Deep identify checkbox (off at every start), problems-only checkbox.
+- Top panel: subnet textbox (default `200.200.200`), threshold numeric (0-3600), Scan/Stop/Show logs, auto-repeat checkbox + interval (min 10 s, default 60 s), problems-only checkbox, control-room-only checkbox.
 - Header labels: operator local time, UTC, timezone (1 s Timer).
 - `DataGridView`: `DoubleBuffered = true` (set via reflection on the control's protected property), virtual mode not required for 254 rows, `AllowUserToAddRows = false`. Show mode with fill weights. All columns are read-only except Hostname; `EditMode = EditProgrammatically` and the double-click handler calls `BeginEdit`, so the operator cannot type into another cell. Starting a scan calls `EndEdit` first.
 - The 254 rows are created once and looked up by IP, never by row index, because sorting reorders them. A `SortCompare` handler sorts IPs numerically (not lexically), Ping as blank / Online by RTT / Offline, and drift numerically.
-- The details panel is a fixed-height read-only `TextBox` in a GroupBox under the grid. `SelectionChanged` and each result update for the selected row rebuild its text from `Classification` + `Fingerprint`: label, confidence, evidence, MAC/vendor, ports, detected NetBIOS/SMB name and roles, time source and drift. Detected names are never copied into the Hostname column.
+- The details panel is a fixed-height read-only `TextBox` in a GroupBox under the grid, with a **Hide details / Show details** button that shrinks the row to just the button (session-only, not persisted). `SelectionChanged` and each result update for the selected row rebuild its text from `Classification` + `Fingerprint`: label, confidence, control-room mark, evidence, MAC/vendor, ports, detected NetBIOS/SMB name and roles, time source and drift. Detected names are never copied into the Hostname column.
 - Row colors set in one `StatusColor(status)`; status text in one `StatusText(status)`. Only four light colors: green OK, red DRIFT, yellow PING ONLY / ACCESS DENIED / ERROR (online but no usable time), grey UNREACHABLE; PENDING/SCANNING stay white.
 - Double-click on any non-Hostname cell re-checks that host through the same Scanner with a one-element address list; Ctrl+C copies selected rows as TSV.
-- Hostname edits end in `CellEndEdit`: the trimmed value is kept in a `Dictionary<string,string>` keyed by IP, `RenderRow` re-applies it, and `HostNameStore.Save` rewrites the file immediately. An unchanged or cancelled edit writes nothing. A save failure shows one warning per session with the file path; the name still applies to the current run.
-- **Show logs** opens `Logger.CurrentLogPath` through `Process.Start` with `UseShellExecute = true`. If the file does not exist yet it shows an informational dialog with the path; a `Win32Exception` (no .txt association) becomes an error dialog instead of a crash.
+- Hostname edits end in `CellEndEdit`: the trimmed value (with any leading `*` stripped) is kept in a `Dictionary<string, HostNameEntry>` keyed by IP, `RenderRow` re-applies it plus the `*` control-room marker, and `HostNameStore.Save` rewrites the file immediately. An unchanged or cancelled edit writes nothing. A save failure shows one warning per session with the file path; the name still applies to the current run.
+- Row visibility is centralized in `IsRowVisible` / `ApplyRowVisibility`: the control-room filter (marked in `hostnames.json`) and the problems-only filter both have to pass. Hostnames are reloaded silently (`Load(false)`) at the start of every scan, so hand-edited names and marks appear on the next scan without a log line per auto-repeat.
+- **Show logs** opens `Logger.CurrentLogPath` through `Process.Start` with `UseShellExecute = true`. If the file does not exist yet it shows an informational dialog with the path; a `Win32Exception` (no log-file association) becomes an error dialog instead of a crash.
 - Status strip with counters, progress (n of 254) and duration.
 
 ### Program
@@ -135,16 +136,17 @@ For NetRemoteTOD, T1/T4 bracket the API call. Pure static functions; keep them t
 - Global handlers `Application.ThreadException` and `AppDomain.UnhandledException`: show a message, never silently die.
 
 ### Logger
-- Static, thread-safe, one file per day: `%LOCALAPPDATA%\NetTimeCheck\logs\log-yyyy-MM-dd.txt`. Nothing is ever written next to the exe, so the app stays a single deployable file.
+- Static, thread-safe, one append-only file: `%LOCALAPPDATA%\NetTimeCheck\logs\NetTimeCheckLogs.log`. It is never truncated; no rotation is implemented. Nothing is ever written next to the exe, so the app stays a single deployable file.
 - `Info` / `Warn` / `Error` prefix each line with local time and level. `Error(message, Exception)` appends the exception text; it never logs credentials.
 - Every write takes a private lock, creates the folder if needed, and appends with `File.AppendAllText`. `IOException`, `UnauthorizedAccessException` and `SecurityException` are swallowed on purpose: a full or read-only disk must never break a scan.
 - Logged events: app start (version, OS, .NET, timezone), scan start, stop and completion (counters, duration), single-host re-check, access-denied totals, worker failures, and UI/unhandled exceptions.
 
 ### HostNameStore
-- Static, thread-safe, one file: `%LOCALAPPDATA%\NetTimeCheck\hostnames.txt`. Nothing is written next to the exe.
-- Format: UTF-8 without BOM, one `ip=hostname` line per host, sorted numerically by IP, with a `#` header line. `Parse` ignores blank lines and `#` comments, skips invalid IPv4 or empty names, normalizes octets (`.007` -> `.7`) and lets the last duplicate win. `BuildLines` produces the inverse and is pure, so the parser/formatter pair is unit-checked in `learn/Verify`.
-- `Save` writes a `.tmp` file and then `File.Replace`s the real file, so an interrupted save cannot truncate the list. `IOException`, `UnauthorizedAccessException` and `SecurityException` become a `false` return plus an error string; the caller logs it and warns the operator once. `Load` treats a missing or unreadable file as an empty map so hostnames can never block a scan.
-- MainForm loads the map before `PrepareRows`, so the grid is populated from the file at startup. Entries for IPs outside the current /24 stay in the map and are preserved on save.
+- Static, thread-safe, one file: `%LOCALAPPDATA%\NetTimeCheck\hostnames.json`. Nothing is written next to the exe.
+- Format: UTF-8 without BOM, `{ "hosts": [ { "ip", "hostname", "control_room" } ] }`, sorted numerically by IP. The JSON is parsed and written by hand (a minimal private reader inside the class) because `System.Text.Json` and any package are forbidden on `net48`. `TryParse` accepts a root-level array as well, accepts `control_room` as a boolean, `"Yes"`/`"No"`, `"true"`/`"false"` or `1`, and also reads the misspelled legacy key `control_rool`; malformed JSON is a warning + ignored, never a crash. `BuildJson` produces the inverse and is pure, so the parser/formatter pair is unit-checked in `learn/Verify`. An empty name is only kept when `control_room` is set.
+- Legacy `hostnames.txt` (`ip=hostname`) is read once for migration when `hostnames.json` is missing; the next save writes the JSON file.
+- `Save` writes a `.tmp` file and then `File.Replace`s the real file, so an interrupted save cannot truncate the list. `IOException`, `UnauthorizedAccessException` and `SecurityException` become a `false` return plus an error string; the caller logs it and warns the operator once. `Load(bool log)` treats a missing or unreadable file as an empty map so hostnames can never block a scan; `log: false` suppresses the per-load log line used by the per-scan reload.
+- MainForm loads the map before `PrepareRows` (at startup, with logging) and again at the start of every scan (without logging), so hand-edited entries and control-room marks appear on the next scan. Entries for IPs outside the current /24 stay in the map and are preserved on save.
 
 ### CsvExporter (deferred)
 CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open questions"). The app writes only its log and the hostname list, both under `%LOCALAPPDATA%`. If CSV is reinstated: UTF-8 with BOM, CRLF, quote all fields, double inner quotes, and prefix `'` for cells starting with `=`, `+`, `-`, `@`.
@@ -154,11 +156,11 @@ CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open question
 - Shared counters use `Interlocked`.
 - Worker threads never throw to the pool; top-level try/catch in each work item.
 - On Stop: set a volatile flag, release waiting workers, do not abort threads.
-- `Thread` is not `IDisposable`; its OS handle is released by the finalizer. Handle counts therefore settle after a GC rather than immediately. Measured over 100 scans: 420 -> 440 handles, threads flat; a separate 400-scan run plateaus at +22 handles from scan 200 onward, so the growth is bounded warm-up, not a leak.
+- `Thread` is not `IDisposable`; its OS handle is released by the finalizer. Handle counts therefore settle after a GC rather than immediately. Measured over 100 loopback scans: 447 -> 508 -> 513 handles (the first batch warms up the thread pool, RPC cache and the always-on identification probes), threads flat; growth after warm-up is bounded, not a leak.
 
 ## 5. Performance budget
 254 hosts, concurrency 64, worst case per dead host ~ 1.5 s x 2 pings + 2 s TCP/NTP = about 5 s. Four waves give a worst case of about 20 s. Typical scans with mostly live hosts finish in a few seconds.
-With Deep identify off this budget is unchanged. With it on, only hosts that answered pay the extra stage: worst case 0.7 s port sweep + 0.5 s NBSTAT + 1.5 s SMB info + 1 s ARP, and most live hosts complete much faster. Dead hosts still cost only the base pipeline. The 700 ms port sweep is shared by all core ports, not per port.
+Only hosts that answered pay the identification stage: worst case 0.7 s port sweep + 0.5 s NBSTAT + 1.5 s SMB info + 1 s ARP, and most live hosts complete much faster. Dead hosts still cost only the base pipeline. The 700 ms port sweep is shared by all core ports, not per port.
 
 ## 6. Build notes
 - Project: `NetTimeCheck.csproj` (SDK-style), `TargetFramework=net48`, `LangVersion=10.0`, `TreatWarningsAsErrors=true`, no `PackageReference`.
