@@ -91,7 +91,7 @@ Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`);
 ## 4. Release checklist
 - [ ] `build.cmd` zero warnings
 - [ ] All tests above PASS or have a documented waiver
-- [ ] SHA-256 recorded: `BB8F490524FE2510E4C5BDFE971C8B1789EB0F73B4BB4135341A4868A30F6604`
+- [ ] SHA-256 recorded: `D8C6D3EAF15D3DA21F843A95876C6F45B75FB31D43A1BFE501B94F07E9978087`
 - [ ] Version in title bar matches release notes
 - [ ] Tested on a PC with only .NET Framework 4.8 (not 4.8.1)
 - [ ] Source and docs archived with the release

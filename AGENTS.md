@@ -8,7 +8,7 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 ## 2. Hard constraints (never violate)
 1. **Toolchain:** .NET 8 SDK (`dotnet build`) with the SDK-style project `NetTimeCheck.csproj`, `TargetFramework` = **`net48`** (.NET Framework 4.8), `LangVersion` = 10. Do not change the target framework or language version without explicit approval.
 2. **Language features:** modern C# up to 10 is allowed (string interpolation, `?.`, `??`, expression-bodied members, `out var`, tuples, pattern matching, `async/await`). **Do NOT use** features that need runtime support missing from .NET Framework: `Index`/`Range` (`^1`, `..`), `record` types, `init` accessors, default interface members, `System.Text.Json`, `Span<T>`-centric code. Nullable reference types are disabled; implicit usings are disabled (write explicit `using`s).
-3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files of the shipped app are `NetTimeCheck.csproj` and `app.manifest`; `learn/` scratch projects are separate and are never part of the release.
+3. **WinForms, built in code.** No designer files, no `.resx`, no XAML. The only non-`.cs` source files of the shipped app are `NetTimeCheck.csproj` and `app.manifest`; `tests/` is a separate verification harness and is never part of the release.
 4. **Zero dependencies.** No `<PackageReference>`, no third-party DLLs, no ILMerge/Costura, no downloaded resources. Only the framework assemblies (`System`, `System.Core`, `System.Windows.Forms`, `System.Drawing`).
 5. **Single output file:** `dist\NetTimeCheck.exe`. No registry writes, and no files written next to the exe. The app writes only two persistent files, both under `%LOCALAPPDATA%\NetTimeCheck`: its append-only log `logs\NetTimeCheckLogs.log` and the operator-editable hostname list `hostnames.json` (rewritten through a transient `.tmp` file so a failed save cannot truncate it; CSV export is deferred, see `docs/REQUIREMENTS.md`). `build.cmd` removes `.pdb` and `.config` side files.
 6. **Target runtime: .NET Framework 4.8** (built into Windows 10 1903+ and Windows 11). The `net48` targeting pack enforces this at compile time; do not reference anything newer.
@@ -21,6 +21,8 @@ Read this file fully before writing any code. Then read `docs/REQUIREMENTS.md` a
 ```
 build.cmd                                   # dotnet build -c Release -> dist\NetTimeCheck.exe + SHA-256
 dotnet build -c Release                     # same compile without the post steps
+test.cmd                                    # run tests\Verify (exit code 0 = all checks passed)
+dotnet run -c Release --project tests\Verify # same harness without the wrapper script
 dist\NetTimeCheck.exe                       # run (GUI)
 powershell Get-FileHash dist\NetTimeCheck.exe -Algorithm SHA256
 ```
@@ -28,22 +30,26 @@ Dev prerequisites (verify before starting): `dotnet --list-sdks` shows 8.x, and 
 `C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8`
 (from the .NET Framework 4.8 Developer Pack). If the build cannot find reference assemblies, stop and tell the user to install the Developer Pack; do not work around it by adding packages.
 
-There is no test runner. Verification is manual per `docs/TEST_PLAN.md`; keep pure logic (NTP packet parsing, drift math, IP range generation, subnet validation) in static methods in separate classes so it is easy to check.
+`tests\Verify` compiles the app's real source files and must stay green: run `test.cmd` after logic changes. Manual UI and network checks are in `docs/TEST_PLAN.md`. Keep pure logic (NTP packet parsing, drift math, IP range generation, subnet validation, JSON parsing) in static methods in separate classes so it stays easy to check.
 
 ## 4. Repository layout
 ```
 AGENTS.md
 README.md
+CONTRIBUTING.md
+CHANGELOG.md
+LICENSE
 NetTimeCheck.csproj
+NetTimeCheck.sln
 app.manifest         asInvoker, per-monitor DPI awareness
 build.cmd
+test.cmd             runs the tests\Verify harness
 .gitignore
-docs/LEARNING.md      guided tour for developers new to .NET (keep it accurate, plain language)
 docs/REQUIREMENTS.md
 docs/ARCHITECTURE.md
 docs/TEST_PLAN.md
-learn/              scratch console projects, one folder each (see docs/LEARNING.md §15).
-                    Not built by build.cmd, never shipped, may be mid-edit.
+tests/Verify/        verification harness: compiles the real src\*.cs files
+                     (pure logic, parsers, probes). Never part of the release.
 src/Program.cs        entry point, runtime check, global exception handler
 src/MainForm.cs       all UI (code-built), event wiring
 src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
@@ -80,9 +86,11 @@ One class per file. Namespace `NetTimeCheck`.
 2. After each step run `build.cmd`; fix **all warnings** (the project treats warnings as errors).
 3. Do not add features not listed in `docs/REQUIREMENTS.md`. If something is ambiguous, pick the safest (most read-only, most defensive) option and record it under "Open questions" in `docs/REQUIREMENTS.md`.
 4. Do not refactor unrelated files in the same change.
+5. **Always commit in multiple focused commits, one topic each** (a fix, a test move, a docs change). Never bundle unrelated changes into one commit. Only fall back to a single commit when the changes cannot be separated, and say so in the commit body.
 
 ## 7. Definition of done
 - `build.cmd` succeeds with zero warnings and outputs `dist\NetTimeCheck.exe` (only that file plus nothing else needed to run).
+- `test.cmd` reports 0 failed checks.
 - All **Must** requirements in `docs/REQUIREMENTS.md` are implemented.
 - Test cases in `docs/TEST_PLAN.md` pass (mark results in that file).
 - Exe starts on a clean Windows 10 (1903+) and Windows 11 PC with no installs.

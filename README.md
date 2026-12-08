@@ -109,7 +109,9 @@ Every run appends to the single file `%LOCALAPPDATA%\NetTimeCheck\logs\NetTimeCh
 `NetRemoteTOD` has 1-second resolution; NTP is more precise. Drift is `remote UTC - local UTC` with a half round-trip correction. Suitable for spotting drift, not for precision timing.
 
 ## Documentation
-- [`docs/LEARNING.md`](docs/LEARNING.md) - guided tour for developers new to .NET
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) - build, test and contribution rules
+- [`CHANGELOG.md`](CHANGELOG.md) - released changes
+- [`LICENSE`](LICENSE) - proprietary notice
 - `AGENTS.md` - instructions for coding agents
 - `docs/REQUIREMENTS.md` - requirements specification
 - `docs/ARCHITECTURE.md` - design and technical details
