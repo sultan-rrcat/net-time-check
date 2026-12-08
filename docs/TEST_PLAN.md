@@ -3,30 +3,30 @@
 Run on a lab VLAN or a small slice of the range before the production subnet. Record results in the Result column (PASS/FAIL, date, tester).
 
 ## 1. Unit-level checks (pure logic)
-Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed). The harness compiles the app's real source files, it does not copy them.
+Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`); exit code 0 and "0 failed" = all passed. The harness compiles the app's real source files, it does not copy them.
 
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| U-01 | IP list generation for `200.200.200` | 254 addresses, .1 to .254 | PASS 2026-12-02 (learn/Verify) |
-| U-02 | Subnet validation: `200.200.200`, `200.200.200.0`, `300.1.1`, `abc`, empty, `1.2.3.4.5`, `1.2.3.4/24` | first two accepted, rest rejected | PASS 2026-12-02 (learn/Verify) |
-| U-03 | NTP packet build | 48 bytes, byte0 = 0x1B | PASS 2026-12-02 (learn/Verify) |
-| U-04 | NTP parse of a known response | correct UTC within 1 ms | PASS 2026-12-02 (learn/Verify; also rejects short, wrong-mode, stratum 0/16) |
-| U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | PASS 2026-12-02 (learn/Verify) |
+| U-01 | IP list generation for `200.200.200` | 254 addresses, .1 to .254 | PASS 2026-12-02 (tests/Verify) |
+| U-02 | Subnet validation: `200.200.200`, `200.200.200.0`, `300.1.1`, `abc`, empty, `1.2.3.4.5`, `1.2.3.4/24` | first two accepted, rest rejected | PASS 2026-12-02 (tests/Verify) |
+| U-03 | NTP packet build | 48 bytes, byte0 = 0x1B | PASS 2026-12-02 (tests/Verify) |
+| U-04 | NTP parse of a known response | correct UTC within 1 ms | PASS 2026-12-02 (tests/Verify; also rejects short, wrong-mode, stratum 0/16) |
+| U-05 | DriftMath: remote 10 s ahead, rtt 200 ms | drift about +10.0 s | PASS 2026-12-02 (tests/Verify) |
 | U-06 | CSV escaping of `a,"b"` and `=1+1` | quoted, quotes doubled, formula prefixed | N/A (deferred with FR-16) |
-| U-07 | Numeric IP sort | .2 before .10 | PASS 2026-12-08 (learn/Verify, U-09 output sorted) |
-| U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%\NetTimeCheck\logs`, not next to the exe, single `NetTimeCheckLogs.log` | PASS 2026-12-08 (learn/Verify) |
-| U-09 | Hostname JSON parse/format: `ip`/`hostname`/`control_room`, `"Yes"`/`true` marks, empty name with mark, invalid IP, missing key, malformed JSON, legacy `ip=hostname` lines | valid hosts kept, invalid skipped, output sorted numerically, `.007` normalized, quotes/backslashes round-trip, bad JSON rejected | PASS 2026-12-08 (learn/Verify) |
-| U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.json`, not next to the exe | PASS 2026-12-08 (learn/Verify) |
-| U-11 | TTL bucketing: 64, 63, 128, 127, 255, 129, none | 64, 64, 128, 128, 255, 255, 0 | PASS 2026-12-08 (learn/Verify) |
-| U-12 | OUI lookup: VMware, Synology, Cisco, Epson, unknown prefix; separator and malformed handling | correct vendor + category, unknown rejected | PASS 2026-12-08 (learn/Verify) |
-| U-13 | NBSTAT query build | 50 bytes, name length 0x20, wildcard `CK`, type 0x21 | PASS 2026-12-08 (learn/Verify) |
-| U-14 | NBSTAT parse: synthetic reply with name, workgroup, 0x1C DC, 0x20 file server; short/zero-answer packets | name/domain/roles found, bad packets rejected | PASS 2026-12-08 (learn/Verify) |
-| U-15 | Classifier rules: Windows, DC, Linux, printer, network, NAS, VM, SMB only, no evidence | expected labels/confidence, TTL evidence | PASS 2026-12-08 (learn/Verify) |
-| U-16 | On-link check: same /24, other /24, invalid mask, loopback | same/loopback true, others false | PASS 2026-12-08 (learn/Verify) |
-| U-17 | Port scan of closed loopback ports with a 500 ms budget | no open ports, returns within budget | PASS 2026-12-08 (learn/Verify) |
-| U-18 | NBSTAT loopback with no service | fails within 2 s, no exception | PASS 2026-12-08 (learn/Verify) |
-| U-19 | `NetServerGetInfo` loopback | returns or fails within budget, no exception | PASS 2026-12-08 (learn/Verify) |
-| U-20 | `SendARP` loopback | returns within budget, no exception | PASS 2026-12-08 (learn/Verify) |
+| U-07 | Numeric IP sort | .2 before .10 | PASS 2026-12-08 (tests/Verify, U-09 output sorted) |
+| U-08 | `Logger.CurrentLogPath` | under `%LOCALAPPDATA%\NetTimeCheck\logs`, not next to the exe, single `NetTimeCheckLogs.log` | PASS 2026-12-08 (tests/Verify) |
+| U-09 | Hostname JSON parse/format: `ip`/`hostname`/`control_room`, `"Yes"`/`true` marks, empty name with mark, invalid IP, missing key, malformed JSON, legacy `ip=hostname` lines | valid hosts kept, invalid skipped, output sorted numerically, `.007` normalized, quotes/backslashes round-trip, bad JSON rejected | PASS 2026-12-08 (tests/Verify) |
+| U-10 | `HostNameStore.FilePath` | `%LOCALAPPDATA%\NetTimeCheck\hostnames.json`, not next to the exe | PASS 2026-12-08 (tests/Verify) |
+| U-11 | TTL bucketing: 64, 63, 128, 127, 255, 129, none | 64, 64, 128, 128, 255, 255, 0 | PASS 2026-12-08 (tests/Verify) |
+| U-12 | OUI lookup: VMware, Synology, Cisco, Epson, unknown prefix; separator and malformed handling | correct vendor + category, unknown rejected | PASS 2026-12-08 (tests/Verify) |
+| U-13 | NBSTAT query build | 50 bytes, name length 0x20, wildcard `CK`, type 0x21 | PASS 2026-12-08 (tests/Verify) |
+| U-14 | NBSTAT parse: synthetic reply with name, workgroup, 0x1C DC, 0x20 file server; short/zero-answer packets | name/domain/roles found, bad packets rejected | PASS 2026-12-08 (tests/Verify) |
+| U-15 | Classifier rules: Windows, DC, Linux, printer, network, NAS, VM, SMB only, no evidence | expected labels/confidence, TTL evidence | PASS 2026-12-08 (tests/Verify) |
+| U-16 | On-link check: same /24, other /24, invalid mask, loopback | same/loopback true, others false | PASS 2026-12-08 (tests/Verify) |
+| U-17 | Port scan of closed loopback ports with a 500 ms budget | no open ports, returns within budget | PASS 2026-12-08 (tests/Verify) |
+| U-18 | NBSTAT loopback with no service | fails within 2 s, no exception | PASS 2026-12-08 (tests/Verify) |
+| U-19 | `NetServerGetInfo` loopback | returns or fails within budget, no exception | PASS 2026-12-08 (tests/Verify) |
+| U-20 | `SendARP` loopback | returns within budget, no exception | PASS 2026-12-08 (tests/Verify) |
 
 ## 2. Functional tests (live network)
 | ID | Scenario | Expected | Result |

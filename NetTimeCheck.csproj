@@ -25,8 +25,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-  <!-- learn/ holds separate scratch projects; never compile them into the app. -->
-    <Compile Remove="learn\**" />
+  <!-- tests/ holds the verification harness; never compile it into the app. -->
+    <Compile Remove="tests\**" />
   </ItemGroup>
 
   <!-- RULE: no <PackageReference> entries. The app must have zero dependencies. -->

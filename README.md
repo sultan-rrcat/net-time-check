@@ -54,6 +54,8 @@ powershell Get-FileHash NetTimeCheck.exe -Algorithm SHA256
 ```
 If Windows marks the file as downloaded: `powershell Unblock-File NetTimeCheck.exe`.
 
+**Test:** `test.cmd` runs the `tests\Verify` harness (0 failed checks = pass). UI and network checks are listed in `docs/TEST_PLAN.md`.
+
 If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, change `TargetFramework` to `net472` in `NetTimeCheck.csproj` and rebuild.
 
 ## Usage
