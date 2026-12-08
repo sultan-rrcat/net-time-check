@@ -67,15 +67,16 @@ Run locally with `dotnet run --project learn\Verify` (exit code 0 = all passed).
 | F-34 | Select different rows after a scan | details panel follows the selected row; sorting does not break it | |
 | F-35 | Set `control_room: true` for one host, restart | its Hostname shows `* name` even with the filter off; ticking **Control room PCs** hides every other row; both filters together show only marked non-OK hosts | |
 | F-36 | Clear the name of a marked host | `*` stays; the entry stays in `hostnames.json` with an empty `hostname` | |
-| F-37 | Click **Hide details** then **Show details** | panel shrinks to just the button, grid grows; expanding restores the text; state is not persisted across restarts | |
+| F-37 | Click **Hide details** then **Show details** | panel shrinks to just the button, grid grows; the whole button stays visible and clickable; expanding restores the text; state is not persisted across restarts | |
 | F-38 | Hand-edit `hostnames.json` while the app is open, then click **Scan** (or wait for auto-repeat) | new names/marks appear at the start of that scan; the log gains no per-scan "loaded" line | |
+| F-39 | Start the app when `hostnames.json` is missing (with and without an old `hostnames.txt`) | the file appears under `%LOCALAPPDATA%\NetTimeCheck` on the first run; an old text file's names are migrated into it; an empty `hosts` array is written when there is nothing to migrate | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
 |---|---|---|---|
 | N-01 | Packet capture during a scan (lab) | only ICMP, TCP 445, UDP 123, TCP 22/23/80/139/443/3389/9100, UDP 137 and ARP, all inside the subnet; no DNS, nothing outside it | |
 | N-02 | Packet capture: any write operation to remote | none | |
-| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-08 (learn/Verify, loopback: 100 scans 447->508->513 handles, threads flat after warm-up) |
+| N-03 | 50 consecutive scans | handle/thread count stable (Task Manager / `Get-Process`) | PASS 2026-12-08 (tests/Verify, loopback: 100 scans 447->508->513 handles, threads flat after warm-up) |
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
 | N-05 | Start on Win11 | runs | |
 | N-06 | Run as standard user (non-admin) | runs fully | |

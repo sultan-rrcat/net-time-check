@@ -28,7 +28,6 @@ namespace NetTimeCheck
         // Details panel: one fixed-height row that can collapse to just its button.
         private const int DetailsRowIndex = 3;
         private const int DetailsExpandedHeight = 130;
-        private const int DetailsCollapsedHeight = 46;
         private const string ControlRoomMarker = "*";
 
         private const string ColIp = "ip";
@@ -83,6 +82,7 @@ namespace NetTimeCheck
 
         private TableLayoutPanel _rootLayout;
         private bool _detailsCollapsed;
+        private float _detailsExpandedRowHeight = DetailsExpandedHeight;
 
         private Scanner _scanner;
         private bool _scanRunning;
@@ -274,7 +274,9 @@ namespace NetTimeCheck
                 Padding = Padding.Empty
             };
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+            // AutoSize, not a fixed 22 px: the button must get its full
+            // preferred height or the caption is clipped in half.
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             panel.Controls.Add(_detailsToggle, 0, 0);
             panel.Controls.Add(_detailsBox, 0, 1);
@@ -812,8 +814,11 @@ namespace NetTimeCheck
         }
 
         /// <summary>
-        /// Hides the details text and shrinks the panel row to just the toggle
-        /// button, so the grid can use the space.
+        /// Hides the details text and shrinks the panel row so the grid can use
+        /// the space. The collapsed height is measured from the live layout
+        /// instead of a fixed number: a hardcoded value left the toggle button
+        /// clipped inside the GroupBox caption and padding, so it could not be
+        /// clicked again (and it would be wrong at other DPI settings).
         /// </summary>
         private void SetDetailsCollapsed(bool collapsed)
         {
@@ -821,10 +826,25 @@ namespace NetTimeCheck
             _detailsBox.Visible = !collapsed;
             _detailsToggle.Text = collapsed ? "Show details" : "Hide details";
 
-            if (_rootLayout != null)
+            if (_rootLayout == null)
             {
-                _rootLayout.RowStyles[DetailsRowIndex].Height =
-                    collapsed ? DetailsCollapsedHeight : DetailsExpandedHeight;
+                return;
+            }
+
+            RowStyle row = _rootLayout.RowStyles[DetailsRowIndex];
+            if (collapsed)
+            {
+                if (row.Height > 0F)
+                {
+                    _detailsExpandedRowHeight = row.Height;
+                }
+
+                float textHeight = _detailsBox.Height + _detailsBox.Margin.Vertical;
+                row.Height = Math.Max(1F, _detailsExpandedRowHeight - textHeight);
+            }
+            else
+            {
+                row.Height = _detailsExpandedRowHeight;
             }
         }
 
