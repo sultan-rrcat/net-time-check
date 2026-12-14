@@ -20,6 +20,16 @@ namespace NetTimeCheck
     {
         private const string DefaultPrefix = "200.200.200";
         private const int DefaultThresholdSeconds = 5;
+
+        // 10 pt stays readable on a control-room monitor without squeezing the
+        // ten columns; 12 pt pushed the remote time out of its column.
+        private const string GuiFontFamily = "Segoe UI";
+        private const float GuiFontSize = 10F;
+
+        // DataGridView keeps 22 px rows and 23 px headers whatever the font is,
+        // so both heights are derived from the font instead of hard-coded.
+        private const int GridRowPadding = 8;
+
         private const int MaxThresholdSeconds = 3600;
         private const int DefaultRepeatSeconds = 60;
         private const int MinRepeatSeconds = 10;
@@ -68,6 +78,10 @@ namespace NetTimeCheck
         private readonly Timer _clockTimer = new Timer { Interval = ClockIntervalMs };
         private readonly Stopwatch _scanWatch = new Stopwatch();
 
+        // One font for the whole window; children inherit it and the grid
+        // metrics are derived from it. Disposed with the form.
+        private readonly Font _guiFont;
+
         // One entry per host, in host order; rows are kept separately because the
         // grid may be sorted while a scan is running.
         private DataGridViewRow[] _gridRows;
@@ -93,9 +107,14 @@ namespace NetTimeCheck
         {
             Text = "NetTimeCheck v" + typeof(MainForm).Assembly.GetName().Version.ToString(3);
             MinimumSize = new Size(1000, 600);
-            Size = new Size(1200, 700);
+            Size = new Size(1320, 700);
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
+
+            // Set before any child exists: every control inherits this one font,
+            // and the grid metrics below are derived from it.
+            _guiFont = new Font(GuiFontFamily, GuiFontSize);
+            Font = _guiFont;
 
             BuildGrid();
             LoadHostNames(true);
@@ -126,16 +145,26 @@ namespace NetTimeCheck
             _grid.BorderStyle = BorderStyle.FixedSingle;
             EnableDoubleBuffer(_grid);
 
-            _grid.Columns.Add(MakeColumn(ColIp, "IP", 90));
-            _grid.Columns.Add(MakeColumn(ColPing, "Ping", 100));
-            _grid.Columns.Add(MakeColumn(HostName, "Hostname", 60));
-            _grid.Columns.Add(MakeColumn(ColType, "System Type (approx.)", 120));
-            _grid.Columns.Add(MakeColumn(ColLocal, "Remote Time (local)", 140));
-            _grid.Columns.Add(MakeColumn(ColUtc, "Remote Time (UTC)", 140));
-            _grid.Columns.Add(MakeColumn(ColDrift, "Drift (s)", 65));
-            _grid.Columns.Add(MakeColumn(ColStatus, "Status", 100));
-            _grid.Columns.Add(MakeColumn(ColMessage, "Message", 150));
-            _grid.Columns.Add(MakeColumn(ColChecked, "Last Checked", 90));
+            // The dialogs' default 22 px row and 23 px header clip a 10 pt cell,
+            // so take both heights from the font and keep headers on one line.
+            _grid.RowTemplate.Height = Font.Height + GridRowPadding;
+            _grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
+            _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+
+            // Weights follow the measured 10 pt widths of the values and headers
+            // (IP 122, Local/UTC 151, "System Type (approx.)" header 164): the
+            // remote-time columns are the headline data and keep the full
+            // timestamp at the default window size.
+            _grid.Columns.Add(MakeColumn(ColIp, "IP", 122));
+            _grid.Columns.Add(MakeColumn(ColPing, "Ping", 123));
+            _grid.Columns.Add(MakeColumn(HostName, "Hostname", 110));
+            _grid.Columns.Add(MakeColumn(ColType, "System Type (approx.)", 170));
+            _grid.Columns.Add(MakeColumn(ColLocal, "Remote Time (local)", 151));
+            _grid.Columns.Add(MakeColumn(ColUtc, "Remote Time (UTC)", 151));
+            _grid.Columns.Add(MakeColumn(ColDrift, "Drift (s)", 62));
+            _grid.Columns.Add(MakeColumn(ColStatus, "Status", 117));
+            _grid.Columns.Add(MakeColumn(ColMessage, "Message", 165));
+            _grid.Columns.Add(MakeColumn(ColChecked, "Last Checked", 100));
 
             foreach (DataGridViewColumn col in _grid.Columns)
             {
@@ -190,16 +219,16 @@ namespace NetTimeCheck
 
             bar.Controls.Add(MakeLabel("Subnet /24:"));
             _subnetBox.Text = DefaultPrefix;
-            _subnetBox.Width = 110;
-            _subnetBox.Margin = new Padding(3, 6, 10, 3);
+            _subnetBox.Width = 120;
+            _subnetBox.Margin = new Padding(3, 4, 10, 3);
             bar.Controls.Add(_subnetBox);
 
             bar.Controls.Add(MakeLabel("Drift threshold (s):"));
             _thresholdBox.Minimum = 0;
             _thresholdBox.Maximum = MaxThresholdSeconds;
             _thresholdBox.Value = DefaultThresholdSeconds;
-            _thresholdBox.Width = 60;
-            _thresholdBox.Margin = new Padding(3, 6, 10, 3);
+            _thresholdBox.Width = 64;
+            _thresholdBox.Margin = new Padding(3, 4, 10, 3);
             bar.Controls.Add(_thresholdBox);
 
             _scanButton.Text = "Scan";
@@ -220,27 +249,27 @@ namespace NetTimeCheck
 
             _autoRepeatBox.Text = "Auto-repeat every";
             _autoRepeatBox.AutoSize = true;
-            _autoRepeatBox.Margin = new Padding(3, 9, 3, 3);
+            _autoRepeatBox.Margin = new Padding(3, 5, 3, 3);
             bar.Controls.Add(_autoRepeatBox);
 
             _intervalBox.Minimum = MinRepeatSeconds;
             _intervalBox.Maximum = MaxThresholdSeconds;
             _intervalBox.Value = DefaultRepeatSeconds;
-            _intervalBox.Width = 60;
+            _intervalBox.Width = 64;
             _intervalBox.Enabled = false;
-            _intervalBox.Margin = new Padding(3, 6, 3, 3);
+            _intervalBox.Margin = new Padding(3, 4, 3, 3);
             bar.Controls.Add(_intervalBox);
 
             bar.Controls.Add(MakeLabel("s"));
 
             _problemsOnlyBox.Text = "Problems only";
             _problemsOnlyBox.AutoSize = true;
-            _problemsOnlyBox.Margin = new Padding(14, 9, 3, 3);
+            _problemsOnlyBox.Margin = new Padding(14, 5, 3, 3);
             bar.Controls.Add(_problemsOnlyBox);
 
             _controlRoomOnlyBox.Text = "Control room PCs";
             _controlRoomOnlyBox.AutoSize = true;
-            _controlRoomOnlyBox.Margin = new Padding(14, 9, 3, 3);
+            _controlRoomOnlyBox.Margin = new Padding(14, 5, 3, 3);
             bar.Controls.Add(_controlRoomOnlyBox);
 
             return bar;
@@ -317,12 +346,13 @@ namespace NetTimeCheck
 
         private StatusStrip BuildStatusStrip()
         {
+            // AutoSize, not fixed widths: the text must fit at 10 pt and at
+            // any DPI; ToolStrip does not inherit the form font, so set it.
             _stateLabel = new ToolStripStatusLabel
             {
                 Text = "Ready",
-                AutoSize = false,
-                Width = 150,
-                TextAlign = ContentAlignment.MiddleLeft
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 3, 8, 2)
             };
             _countsLabel = new ToolStripStatusLabel
             {
@@ -331,18 +361,17 @@ namespace NetTimeCheck
             };
             _progressLabel = new ToolStripStatusLabel
             {
-                AutoSize = false,
-                Width = 90,
-                TextAlign = ContentAlignment.MiddleRight
+                TextAlign = ContentAlignment.MiddleRight,
+                Margin = new Padding(8, 3, 0, 2)
             };
             _durationLabel = new ToolStripStatusLabel
             {
-                AutoSize = false,
-                Width = 70,
-                TextAlign = ContentAlignment.MiddleRight
+                TextAlign = ContentAlignment.MiddleRight,
+                Margin = new Padding(8, 3, 0, 2)
             };
 
             _statusStrip.Dock = DockStyle.Fill;
+            _statusStrip.Font = Font;
             _statusStrip.Items.AddRange(new ToolStripItem[]
             {
                 _stateLabel, _countsLabel, _progressLabel, _durationLabel
@@ -1099,6 +1128,7 @@ namespace NetTimeCheck
             if (disposing)
             {
                 _clockTimer.Dispose();
+                _guiFont.Dispose();
             }
 
             base.Dispose(disposing);
