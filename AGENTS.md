@@ -52,6 +52,8 @@ tests/Verify/        verification harness: compiles the real src\*.cs files
                      (pure logic, parsers, probes). Never part of the release.
 src/Program.cs        entry point, runtime check, global exception handler
 src/MainForm.cs       all UI (code-built), event wiring
+src/HostDetailsModel.cs pure details content (sections/fields) for the details window
+src/HostDetailsForm.cs modeless code-built details window (renders HostDetailsModel)
 src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
 src/PingProbe.cs      ICMP + reply TTL
 src/TcpProbe.cs       TCP connect probe (port 445)

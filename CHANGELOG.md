@@ -7,18 +7,28 @@ the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Host details** window for a measured host: four fixed sections (Identity,
+  Reachability, Time, Identification) with ping/RTT, TTL, remote times, drift,
+  time source, confidence, evidence, MAC/vendor, open ports and detected names,
+  plus **Copy all** and **Close**. Opened by double-clicking any cell except
+  Hostname; one modeless instance is reused and follows the host through a
+  re-check. `HostDetailsModel` is pure and covered by `tests/Verify` (U-21).
 - `test.cmd` wrapper for the verification harness, now under `tests/Verify`.
 - `CONTRIBUTING.md`, `CHANGELOG.md`, and `LICENSE`.
 
 ### Changed
+- Typography is 10 pt Segoe UI (12 pt was tried and pushed the remote-time
+  columns out of the grid). Grid row, header and status-strip heights are now
+  derived from the font instead of fixed pixel values, and column widths follow
+  the measured text widths.
+- The fixed-height details panel under the grid was removed; its content moved
+  to the **Host details** window, so the grid gets the full window height.
 - Repository layout: `learn/` scratch projects and the .NET learning guide were
   removed; the verification harness moved from `learn/Verify` to `tests/Verify`.
 
 ### Fixed
 - `hostnames.json` is now created on the first run (or migrated immediately from
   the legacy `hostnames.txt`) instead of waiting for the first in-app edit.
-- The **Hide details / Show details** toggle is no longer clipped in half by a
-  fixed row height, so it stays readable and clickable at any DPI.
 
 ## [1.0.0] - 2026-12-08
 

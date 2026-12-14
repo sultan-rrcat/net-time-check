@@ -8,7 +8,7 @@ Designed for **air-gapped, mission-critical networks**: read-only, no installati
 - Scans 254 hosts in parallel; full scan typically finishes in seconds.
 - Per host: `Online (n ms)` / `Offline` in one Ping column, approximate **System Type**, remote time (UTC and local), drift in seconds, status.
 - **System Type (approx.)** from free evidence in every scan: ping TTL, TCP 445 and the time source. Identification probes add read-only evidence for hosts that answered: core TCP ports, MAC vendor, NetBIOS name/role, SMB server info.
-- **Selected host details** panel under the grid shows the confidence, evidence, MAC/vendor, open ports, detected names and time source for the selected row. It collapses with **Hide details**.
+- **Host details** window (double-click any cell except Hostname) shows Identity, Reachability, Time and Identification for that host: status, ping/RTT, TTL, remote times, drift, time source, confidence, evidence, MAC/vendor, open ports and detected names. One reused modeless window, **Copy all** and **Close**.
 - Windows hosts: remote time via SMB (`NetRemoteTOD`, same API as `net time`).
 - Linux / network devices: remote time via NTP query (UDP 123) if the device answers.
 - Color-coded results, drift threshold, auto-repeat scan, single-host re-check (double-click), clipboard copy.
@@ -59,8 +59,8 @@ If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, 
 ## Usage
 1. Run `NetTimeCheck.exe`.
 2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval (default 60 s; off until you enable it).
-3. Click **Scan**. Click **Stop** to cancel. Double-click a row to re-check one host; Ctrl+C copies selected rows. **Show logs** opens the log.
-4. Double-click a **Hostname** cell to label a host. The name is saved immediately and is still there after a restart. Select any row to see the evidence for its System Type in the panel under the grid.
+3. Click **Scan**. Click **Stop** to cancel. Double-click a row's IP, Ping, System Type or time cell to re-check that one host and open its **Host details** window; Ctrl+C copies selected rows. **Show logs** opens the log.
+4. Double-click a **Hostname** cell to label a host. The name is saved immediately and is still there after a restart. Double-click any other cell of a measured row to see its details in the **Host details** window.
 5. Tick **Control room PCs** to show only the hosts marked in `hostnames.json`; the marker is a `*` in the Hostname column. Tick **Problems only** to hide hosts that are in sync.
 
 ### System Type (approx.)
@@ -78,7 +78,7 @@ The column is a best guess from read-only evidence, not an OS fingerprint scanne
 | Windows (VM) / Linux (VM) | Hypervisor OUI (VMware, Hyper-V, VirtualBox, QEMU, Xen) |
 | Unknown | No distinguishing evidence |
 
-The details panel shows the confidence (low/medium/high) and the exact evidence for the selected row. A detected NetBIOS/SMB name is shown there as a hint only; it never overwrites the manual Hostname or `hostnames.json`.
+The details window shows the confidence (low/medium/high) and the exact evidence for that host. A detected NetBIOS/SMB name is shown there as a hint only; it never overwrites the manual Hostname or `hostnames.json`.
 
 ### Hostnames and control-room marks
 Hostnames and control-room marks are stored in `%LOCALAPPDATA%\NetTimeCheck\hostnames.json`. The file is the source of truth: it is loaded at startup and reloaded at the start of every scan, so you can also prepare it by hand while the app is closed:

@@ -27,6 +27,7 @@ Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`);
 | U-18 | NBSTAT loopback with no service | fails within 2 s, no exception | PASS 2026-12-08 (tests/Verify) |
 | U-19 | `NetServerGetInfo` loopback | returns or fails within budget, no exception | PASS 2026-12-08 (tests/Verify) |
 | U-20 | `SendARP` loopback | returns within budget, no exception | PASS 2026-12-08 (tests/Verify) |
+| U-21 | `HostDetailsModel`: PENDING/SCANNING guard, four fixed sections, identity/reachability/time/identification values, control-room mark, `-` for missing values, null fingerprint, clipboard text, window title | exact label/value text, no exception | |
 
 ## 2. Functional tests (live network)
 | ID | Scenario | Expected | Result |
@@ -61,15 +62,19 @@ Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`);
 | F-28 | Identification, Windows 10/11 host | `Windows` with medium/high confidence; details list TTL, MAC/vendor, open ports and any NetBIOS/SMB info | |
 | F-29 | Identification, Linux host with SSH | `Linux/Unix` (or `Linux (VM)` in a VM); details show port 22 and the Linux TTL | |
 | F-30 | Identification, switch/printer/NAS | `Network device (Vendor)`, `Printer (Vendor)` or `NAS (Vendor)` when the OUI or ports support it; evidence line matches | |
-| F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details panel only; `hostnames.json` and the Hostname cell are unchanged | |
+| F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details window only; `hostnames.json` and the Hostname cell are unchanged | |
 | F-32 | Auto-repeat defaults | checkbox off at every start; interval shows 60 s | |
 | F-33 | Stop during a scan with identification probes | stops within 3 s; finished rows keep their values | |
-| F-34 | Select different rows after a scan | details panel follows the selected row; sorting does not break it | |
+| F-34 | Double-click a measured row (any cell except Hostname) | the **Host details** window opens with Identity, Reachability, Time and Identification sections; the host is re-checked and the window shows the fresh result; no second window opens for another row | |
 | F-35 | Set `control_room: true` for one host, restart | its Hostname shows `* name` even with the filter off; ticking **Control room PCs** hides every other row; both filters together show only marked non-OK hosts | |
 | F-36 | Clear the name of a marked host | `*` stays; the entry stays in `hostnames.json` with an empty `hostname` | |
-| F-37 | Click **Hide details** then **Show details** | panel shrinks to just the button, grid grows; the whole button stays visible and clickable; expanding restores the text; state is not persisted across restarts | |
+| F-37 | Close the details window, then double-click another measured row | the same window instance reappears with the new host; **Close** and Esc hide it; no orphan window is left after the main window closes | |
 | F-38 | Hand-edit `hostnames.json` while the app is open, then click **Scan** (or wait for auto-repeat) | new names/marks appear at the start of that scan; the log gains no per-scan "loaded" line | |
 | F-39 | Start the app when `hostnames.json` is missing (with and without an old `hostnames.txt`) | the file appears under `%LOCALAPPDATA%\NetTimeCheck` on the first run; an old text file's names are migrated into it; an empty `hosts` array is written when there is nothing to migrate | |
+| F-40 | Double-click a `PENDING` row (before the first scan) | the row is re-checked but no details window opens; after that scan the row is measured and a double-click opens the window | |
+| F-41 | Double-click a Hostname cell | the cell starts inline editing; no details window opens; the name is saved as before | |
+| F-42 | Keep the details window open during auto-repeat | the window updates when its own host is measured; it keeps showing the previous values for other hosts | |
+| F-43 | Click **Copy all** in the details window | clipboard contains the four section titles and every `label: value` line | |
 
 ## 3. Non-functional and safety
 | ID | Check | Expected | Result |
@@ -80,7 +85,7 @@ Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`);
 | N-04 | Start on clean Win10 (no dev tools) | runs, no install prompts | |
 | N-05 | Start on Win11 | runs | |
 | N-06 | Run as standard user (non-admin) | runs fully | |
-| N-07 | 125% and 150% DPI | no clipped controls | |
+| N-07 | 125% and 150% DPI | no clipped controls in the main window (grid rows, headers, toolbar, status strip) or in the details window (wrapped values, buttons) | |
 | N-08 | Disconnect network cable mid-scan | rows become UNREACHABLE/ERROR; app stays responsive | |
 | N-09 | Exe file size | under 1 MB | PASS 2026-12-08 (74,752 bytes) |
 | N-10 | AppLocker/AV on a hardened PC | runs after whitelisting by hash | |
