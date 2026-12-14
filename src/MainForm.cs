@@ -20,10 +20,10 @@ namespace NetTimeCheck
     {
         private const string DefaultPrefix = "200.200.200";
         private const int DefaultThresholdSeconds = 5;
+        private const string GuiFontFamily = "Segoe UI";
 
         // 10 pt stays readable on a control-room monitor without squeezing the
         // ten columns; 12 pt pushed the remote time out of its column.
-        private const string GuiFontFamily = "Segoe UI";
         private const float GuiFontSize = 10F;
 
         // DataGridView keeps 22 px rows and 23 px headers whatever the font is,
@@ -34,11 +34,6 @@ namespace NetTimeCheck
         private const int DefaultRepeatSeconds = 60;
         private const int MinRepeatSeconds = 10;
         private const int ClockIntervalMs = 1000;
-
-        // Details panel: one fixed-height row that can collapse to just its button.
-        private const int DetailsRowIndex = 3;
-        private const int DetailsExpandedHeight = 130;
-        private const string ControlRoomMarker = "*";
 
         private const string ColIp = "ip";
         private const string ColPing = "ping";
@@ -51,9 +46,6 @@ namespace NetTimeCheck
         private const string ColMessage = "message";
         private const string ColChecked = "checked";
 
-        private const string DetailsHint =
-            "Select a host to see the evidence behind its System Type (approx.). "
-            + "Control-room PCs are marked with * and listed in hostnames.json.";
         private readonly Dictionary<string, HostNameEntry> _hostnames =
             new Dictionary<string, HostNameEntry>();
         private bool _hostNameSaveErrorShown;
@@ -72,15 +64,14 @@ namespace NetTimeCheck
         private readonly Label _zoneClock = new Label();
 
         private readonly DataGridView _grid = new DataGridView();
-        private readonly TextBox _detailsBox = new TextBox();
-        private readonly Button _detailsToggle = new Button();
         private readonly StatusStrip _statusStrip = new StatusStrip();
         private readonly Timer _clockTimer = new Timer { Interval = ClockIntervalMs };
         private readonly Stopwatch _scanWatch = new Stopwatch();
 
-        // One font for the whole window; children inherit it and the grid
-        // metrics are derived from it. Disposed with the form.
+        // One font for the whole window (children inherit it) and one reusable
+        // details window; both are disposed with the form.
         private readonly Font _guiFont;
+        private HostDetailsForm _detailsForm;
 
         // One entry per host, in host order; rows are kept separately because the
         // grid may be sorted while a scan is running.
@@ -93,10 +84,6 @@ namespace NetTimeCheck
         private ToolStripStatusLabel _countsLabel;
         private ToolStripStatusLabel _progressLabel;
         private ToolStripStatusLabel _durationLabel;
-
-        private TableLayoutPanel _rootLayout;
-        private bool _detailsCollapsed;
-        private float _detailsExpandedRowHeight = DetailsExpandedHeight;
 
         private Scanner _scanner;
         private bool _scanRunning;
@@ -186,24 +173,21 @@ namespace NetTimeCheck
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 5
+                RowCount = 4
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, DetailsExpandedHeight));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             root.Controls.Add(BuildToolbar(), 0, 0);
             root.Controls.Add(BuildHeader(), 0, 1);
             root.Controls.Add(_grid, 0, 2);
-            root.Controls.Add(BuildDetailsPanel(), 0, 3);
-            root.Controls.Add(BuildStatusStrip(), 0, 4);
+            root.Controls.Add(BuildStatusStrip(), 0, 3);
 
             Padding = new Padding(6, 6, 6, 0);
             Controls.Add(root);
-            _rootLayout = root;
         }
 
         private FlowLayoutPanel BuildToolbar()
@@ -275,52 +259,6 @@ namespace NetTimeCheck
             return bar;
         }
 
-        private GroupBox BuildDetailsPanel()
-        {
-            _detailsBox.Dock = DockStyle.Fill;
-            _detailsBox.Multiline = true;
-            _detailsBox.ReadOnly = true;
-            _detailsBox.ScrollBars = ScrollBars.Vertical;
-            _detailsBox.BorderStyle = BorderStyle.None;
-            _detailsBox.BackColor = Color.White;
-            _detailsBox.TabStop = false;
-            _detailsBox.Text = DetailsHint;
-
-            _detailsToggle.Text = "Hide details";
-            _detailsToggle.Dock = DockStyle.Fill;
-            _detailsToggle.TextAlign = ContentAlignment.MiddleLeft;
-            _detailsToggle.Padding = new Padding(6, 0, 0, 0);
-            _detailsToggle.FlatStyle = FlatStyle.Flat;
-            _detailsToggle.FlatAppearance.BorderSize = 0;
-            _detailsToggle.TabStop = false;
-
-            TableLayoutPanel panel = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 1,
-                RowCount = 2,
-                Margin = Padding.Empty,
-                Padding = Padding.Empty
-            };
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            // AutoSize, not a fixed 22 px: the button must get its full
-            // preferred height or the caption is clipped in half.
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            panel.Controls.Add(_detailsToggle, 0, 0);
-            panel.Controls.Add(_detailsBox, 0, 1);
-
-            GroupBox box = new GroupBox
-            {
-                Text = "Selected host details",
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, 4, 0, 4),
-                Padding = new Padding(6)
-            };
-            box.Controls.Add(panel);
-            return box;
-        }
-
         private FlowLayoutPanel BuildHeader()
         {
             _localClock.AutoSize = true;
@@ -387,10 +325,8 @@ namespace NetTimeCheck
             _grid.SortCompare += OnSortCompare;
             _grid.CellDoubleClick += OnCellDoubleClick;
             _grid.KeyDown += OnGridKeyDown;
-            _grid.SelectionChanged += OnSelectionChanged;
             _problemsOnlyBox.CheckedChanged += OnProblemsOnlyChanged;
             _controlRoomOnlyBox.CheckedChanged += OnControlRoomOnlyChanged;
-            _detailsToggle.Click += OnDetailsToggleClick;
             _autoRepeatBox.CheckedChanged += OnAutoRepeatChanged;
             _clockTimer.Tick += OnClockTick;
             _grid.CellEndEdit += OnCellEndEdit;
@@ -427,10 +363,10 @@ namespace NetTimeCheck
 
             string text = Convert.ToString(row.Cells[HostName].Value, CultureInfo.InvariantCulture);
             text = (text ?? string.Empty).Trim();
-            if (text.StartsWith(ControlRoomMarker, StringComparison.Ordinal))
+            if (text.StartsWith(HostDetailsModel.ControlRoomMarker, StringComparison.Ordinal))
             {
                 // The marker is display-only; the flag lives in hostnames.json.
-                text = text.Substring(ControlRoomMarker.Length).Trim();
+                text = text.Substring(HostDetailsModel.ControlRoomMarker.Length).Trim();
             }
 
             HostNameEntry existing;
@@ -692,10 +628,7 @@ namespace NetTimeCheck
             RenderRow(row, result);
             row.Visible = IsRowVisible(result);
             UpdateCounters();
-            if (row.Selected)
-            {
-                UpdateDetails();
-            }
+            UpdateOpenDetails(result);
         }
 
         private void PrepareRows(string prefix, HostStatus initialStatus)
@@ -716,7 +649,6 @@ namespace NetTimeCheck
             }
 
             ApplyRowVisibility();
-            UpdateDetails();
         }
 
         private void MarkUnfinishedRowsStopped()
@@ -734,7 +666,6 @@ namespace NetTimeCheck
             }
 
             ApplyRowVisibility();
-            UpdateDetails();
         }
 
         private void RenderRow(DataGridViewRow row, HostResult result)
@@ -747,18 +678,17 @@ namespace NetTimeCheck
                 if (entry.ControlRoom)
                 {
                     name = name.Length == 0
-                        ? ControlRoomMarker
-                        : ControlRoomMarker + " " + name;
+                        ? HostDetailsModel.ControlRoomMarker
+                        : HostDetailsModel.ControlRoomMarker + " " + name;
                 }
             }
 
             row.Cells[HostName].Value = name;
 
-            bool measured = result.Status != HostStatus.Pending
-                && result.Status != HostStatus.Scanning;
+            bool measured = HostDetailsModel.IsMeasured(result.Status);
 
             row.Cells[ColIp].Value = result.Ip;
-            row.Cells[ColPing].Value = measured ? PingText(result) : string.Empty;
+            row.Cells[ColPing].Value = measured ? HostDetailsModel.PingText(result) : string.Empty;
             row.Cells[ColType].Value = measured && result.Classification != null
                 ? result.Classification.Label
                 : string.Empty;
@@ -771,7 +701,7 @@ namespace NetTimeCheck
             row.Cells[ColDrift].Value = result.DriftSeconds.HasValue
                 ? result.DriftSeconds.Value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
                 : string.Empty;
-            row.Cells[ColStatus].Value = StatusText(result.Status);
+            row.Cells[ColStatus].Value = HostDetailsModel.StatusText(result.Status);
             row.Cells[ColMessage].Value = result.Message;
             row.Cells[ColChecked].Value = result.CheckedAt.HasValue
                 ? result.CheckedAt.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
@@ -783,13 +713,11 @@ namespace NetTimeCheck
         private void OnProblemsOnlyChanged(object sender, EventArgs e)
         {
             ApplyRowVisibility();
-            UpdateDetails();
         }
 
         private void OnControlRoomOnlyChanged(object sender, EventArgs e)
         {
             ApplyRowVisibility();
-            UpdateDetails();
         }
 
         /// <summary>True when the host is marked as a control-room PC in hostnames.json.</summary>
@@ -837,46 +765,6 @@ namespace NetTimeCheck
             }
         }
 
-        private void OnDetailsToggleClick(object sender, EventArgs e)
-        {
-            SetDetailsCollapsed(!_detailsCollapsed);
-        }
-
-        /// <summary>
-        /// Hides the details text and shrinks the panel row so the grid can use
-        /// the space. The collapsed height is measured from the live layout
-        /// instead of a fixed number: a hardcoded value left the toggle button
-        /// clipped inside the GroupBox caption and padding, so it could not be
-        /// clicked again (and it would be wrong at other DPI settings).
-        /// </summary>
-        private void SetDetailsCollapsed(bool collapsed)
-        {
-            _detailsCollapsed = collapsed;
-            _detailsBox.Visible = !collapsed;
-            _detailsToggle.Text = collapsed ? "Show details" : "Hide details";
-
-            if (_rootLayout == null)
-            {
-                return;
-            }
-
-            RowStyle row = _rootLayout.RowStyles[DetailsRowIndex];
-            if (collapsed)
-            {
-                if (row.Height > 0F)
-                {
-                    _detailsExpandedRowHeight = row.Height;
-                }
-
-                float textHeight = _detailsBox.Height + _detailsBox.Margin.Vertical;
-                row.Height = Math.Max(1F, _detailsExpandedRowHeight - textHeight);
-            }
-            else
-            {
-                row.Height = _detailsExpandedRowHeight;
-            }
-        }
-
         private void OnAutoRepeatChanged(object sender, EventArgs e)
         {
             _intervalBox.Enabled = _autoRepeatBox.Checked && !_scanRunning;
@@ -884,12 +772,18 @@ namespace NetTimeCheck
 
         private void OnCellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (e.RowIndex < 0 || _scanRunning)
+            if (e.RowIndex < 0 || e.ColumnIndex < 0)
             {
                 return;
             }
+
             if (_grid.Columns[e.ColumnIndex].Name == HostName)
             {
+                if (_scanRunning)
+                {
+                    return;
+                }
+
                 _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex];
                 _grid.BeginEdit(true);
                 return;
@@ -901,6 +795,19 @@ namespace NetTimeCheck
                 return;
             }
 
+            // A PENDING row has nothing to show yet, so it only gets the
+            // re-check below; measured rows open the details window as well.
+            if (HostDetailsModel.IsMeasured(result.Status))
+            {
+                ShowHostDetails(result);
+            }
+
+            if (_scanRunning)
+            {
+                // A scan is already in flight; never start a second one.
+                return;
+            }
+
             // Mark just this row as scanning; the other rows keep their values.
             result.Status = HostStatus.Scanning;
             result.Message = string.Empty;
@@ -909,6 +816,44 @@ namespace NetTimeCheck
             Logger.Info("Re-check started for " + result.Ip);
 
             BeginScan(new[] { result.Ip }, "Re-checking " + result.Ip);
+        }
+
+        /// <summary>
+        /// Opens or retargets the single modeless details window. It stays next
+        /// to the grid and follows the host through the re-check, because
+        /// ApplyResult pushes every fresh result of that IP into it.
+        /// </summary>
+        private void ShowHostDetails(HostResult result)
+        {
+            if (_detailsForm == null || _detailsForm.IsDisposed)
+            {
+                _detailsForm = new HostDetailsForm(this);
+            }
+
+            HostNameEntry entry;
+            _hostnames.TryGetValue(result.Ip, out entry);
+            _detailsForm.UpdateDetails(result, entry);
+
+            if (!_detailsForm.Visible)
+            {
+                _detailsForm.Show(this);
+            }
+
+            _detailsForm.Activate();
+        }
+
+        /// <summary>Refreshes the open window when its own host completes.</summary>
+        private void UpdateOpenDetails(HostResult result)
+        {
+            HostDetailsForm form = _detailsForm;
+            if (form == null || form.IsDisposed || !form.Visible || form.Ip != result.Ip)
+            {
+                return;
+            }
+
+            HostNameEntry entry;
+            _hostnames.TryGetValue(result.Ip, out entry);
+            form.UpdateDetails(result, entry);
         }
 
         private void OnGridKeyDown(object sender, KeyEventArgs e)
@@ -1128,6 +1073,13 @@ namespace NetTimeCheck
             if (disposing)
             {
                 _clockTimer.Dispose();
+
+                if (_detailsForm != null)
+                {
+                    _detailsForm.Dispose();
+                    _detailsForm = null;
+                }
+
                 _guiFont.Dispose();
             }
 
@@ -1179,198 +1131,6 @@ namespace NetTimeCheck
                 sign,
                 magnitude.Hours,
                 magnitude.Minutes);
-        }
-
-        private static string PingText(HostResult result)
-        {
-            if (!result.Pingable)
-            {
-                return "Offline";
-            }
-
-            return result.RttMs.HasValue
-                ? "Online (" + result.RttMs.Value.ToString(CultureInfo.InvariantCulture) + " ms)"
-                : "Online";
-        }
-
-        private void OnSelectionChanged(object sender, EventArgs e)
-        {
-            UpdateDetails();
-        }
-
-        /// <summary>Shows the evidence behind the selected row's System Type.</summary>
-        private void UpdateDetails()
-        {
-            HostResult result = _grid.SelectedRows.Count == 0
-                ? null
-                : _grid.SelectedRows[0].Tag as HostResult;
-
-            _detailsBox.Text = result == null
-                ? DetailsHint
-                : BuildDetailsText(result, IsControlRoom(result.Ip));
-        }
-
-        private static string BuildDetailsText(HostResult result, bool controlRoom)
-        {
-            if (result == null)
-            {
-                return DetailsHint;
-            }
-
-            if (result.Status == HostStatus.Pending || result.Status == HostStatus.Scanning)
-            {
-                return result.Ip + " - not measured yet. Start a scan.";
-            }
-
-            HostFingerprint fingerprint = result.Fingerprint ?? new HostFingerprint();
-            SystemClassification classification = result.Classification;
-
-            StringBuilder text = new StringBuilder();
-            text.Append("System type: ")
-                .Append(classification != null ? classification.Label : "Unknown")
-                .Append(" (")
-                .Append(ConfidenceText(
-                    classification != null ? classification.Confidence : Confidence.Low))
-                .AppendLine(" confidence)");
-            text.Append("Control room PC: ").AppendLine(controlRoom ? "yes" : "no");
-            text.Append("Evidence: ")
-                .AppendLine(classification != null ? classification.Evidence : "none");
-
-            if (fingerprint.MacAddress.Length > 0)
-            {
-                text.Append("MAC: ").Append(fingerprint.MacAddress);
-                if (fingerprint.MacVendor.Length > 0)
-                {
-                    text.Append(" (").Append(fingerprint.MacVendor).Append(')');
-                }
-
-                text.AppendLine();
-            }
-
-            if (fingerprint.OpenPorts.Count > 0)
-            {
-                text.Append("Open ports: ").AppendLine(JoinPorts(fingerprint.OpenPorts));
-            }
-
-            if (fingerprint.NetBiosName.Length > 0 || fingerprint.NetBiosDomain.Length > 0)
-            {
-                text.Append("Detected (NetBIOS): ");
-                if (fingerprint.NetBiosName.Length > 0)
-                {
-                    text.Append(fingerprint.NetBiosName);
-                }
-
-                if (fingerprint.NetBiosDomain.Length > 0)
-                {
-                    if (fingerprint.NetBiosName.Length > 0)
-                    {
-                        text.Append(" / ");
-                    }
-
-                    text.Append(fingerprint.NetBiosDomain);
-                }
-
-                if (fingerprint.NetBiosDomainController)
-                {
-                    text.Append(" / domain controller");
-                }
-
-                text.AppendLine();
-            }
-
-            if (fingerprint.SmbName.Length > 0)
-            {
-                text.Append("Detected (SMB): ")
-                    .Append(fingerprint.SmbName)
-                    .Append(" / OS ")
-                    .Append(fingerprint.SmbVersionMajor.ToString(CultureInfo.InvariantCulture))
-                    .Append('.')
-                    .Append(fingerprint.SmbVersionMinor.ToString(CultureInfo.InvariantCulture));
-                if (fingerprint.SmbDomainController)
-                {
-                    text.Append(" / domain controller");
-                }
-
-                if (fingerprint.SmbTimeSource)
-                {
-                    text.Append(" / time source");
-                }
-
-                if (fingerprint.SmbPrintServer)
-                {
-                    text.Append(" / print server");
-                }
-
-                text.AppendLine();
-            }
-
-            text.Append("Time source: ").Append(TimeSourceText(result));
-            return text.ToString().TrimEnd();
-        }
-
-        private static string TimeSourceText(HostResult result)
-        {
-            string message = string.IsNullOrEmpty(result.Message) ? "none" : result.Message;
-            if (!result.RemoteUtc.HasValue || !result.DriftSeconds.HasValue)
-            {
-                return message;
-            }
-
-            return message + " (drift "
-                + result.DriftSeconds.Value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
-                + " s)";
-        }
-
-        private static string JoinPorts(List<int> ports)
-        {
-            StringBuilder builder = new StringBuilder();
-            for (int i = 0; i < ports.Count; i++)
-            {
-                if (i > 0)
-                {
-                    builder.Append(", ");
-                }
-
-                builder.Append(ports[i].ToString(CultureInfo.InvariantCulture));
-            }
-
-            return builder.ToString();
-        }
-
-        private static string ConfidenceText(Confidence confidence)
-        {
-            switch (confidence)
-            {
-                case Confidence.High:
-                    return "high";
-                case Confidence.Medium:
-                    return "medium";
-                default:
-                    return "low";
-            }
-        }
-
-        private static string StatusText(HostStatus status)
-        {
-            switch (status)
-            {
-                case HostStatus.Ok:
-                    return "OK";
-                case HostStatus.Drift:
-                    return "DRIFT";
-                case HostStatus.PingOnly:
-                    return "PING ONLY";
-                case HostStatus.AccessDenied:
-                    return "ACCESS DENIED";
-                case HostStatus.Unreachable:
-                    return "UNREACHABLE";
-                case HostStatus.Error:
-                    return "ERROR";
-                case HostStatus.Scanning:
-                    return "SCANNING";
-                default:
-                    return "PENDING";
-            }
         }
 
         private static Color StatusColor(HostStatus status)

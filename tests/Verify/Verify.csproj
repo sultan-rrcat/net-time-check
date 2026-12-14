@@ -15,6 +15,7 @@
     <!-- Links, not copies: the harness compiles the app's real source files.
          Only pure logic, probes, and the logger belong here; never MainForm/Program. -->
     <Compile Include="..\..\src\HostResult.cs" Link="src\HostResult.cs" />
+    <Compile Include="..\..\src\HostDetailsModel.cs" Link="src\HostDetailsModel.cs" />
     <Compile Include="..\..\src\HostFingerprint.cs" Link="src\HostFingerprint.cs" />
     <Compile Include="..\..\src\SystemClassification.cs" Link="src\SystemClassification.cs" />
     <Compile Include="..\..\src\SystemClassifier.cs" Link="src\SystemClassifier.cs" />

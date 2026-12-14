@@ -39,6 +39,7 @@ namespace NetTimeCheck.Verify
             CheckNetBiosPackets();
             CheckNetBiosParsing();
             CheckClassifier();
+            CheckHostDetailsModel();
             CheckArpSubnet();
             CheckPingLoopback();
             CheckPingDeadHost();
@@ -401,6 +402,103 @@ namespace NetTimeCheck.Verify
             HostFingerprint empty = new HostFingerprint();
             Check("U-15 no evidence gives Unknown",
                 SystemClassifier.Classify(empty).Label == "Unknown");
+        }
+
+        private static void CheckHostDetailsModel()
+        {
+            Check("U-21 PENDING rows have no details window",
+                !HostDetailsModel.IsMeasured(HostStatus.Pending));
+            Check("U-21 SCANNING rows have no details window",
+                !HostDetailsModel.IsMeasured(HostStatus.Scanning));
+            Check("U-21 measured rows open the details window",
+                HostDetailsModel.IsMeasured(HostStatus.Ok));
+
+            HostResult host = new HostResult("200.200.200.14")
+            {
+                Status = HostStatus.Drift,
+                Pingable = true,
+                RttMs = 12,
+                RemoteLocal = new DateTime(2026, 12, 14, 12, 34, 56),
+                RemoteUtc = new DateTime(2026, 12, 14, 5, 34, 56),
+                DriftSeconds = 12.5,
+                Message = "NetRemoteTOD / SMB (445)",
+                CheckedAt = new DateTime(2026, 12, 14, 12, 35, 2)
+            };
+            host.Fingerprint.Ttl = 128;
+            host.Fingerprint.OpenPorts.Add(139);
+            host.Fingerprint.OpenPorts.Add(445);
+            host.Fingerprint.MacAddress = "AA-BB-CC-DD-EE-01";
+            host.Fingerprint.MacVendor = "Intel";
+            host.Fingerprint.NetBiosName = "PC-01";
+            host.Fingerprint.NetBiosDomain = "PLANT";
+            host.Fingerprint.SmbName = "PC-01";
+            host.Fingerprint.SmbVersionMajor = 6;
+            host.Fingerprint.SmbVersionMinor = 1;
+            host.Classification = SystemClassifier.Classify(host.Fingerprint);
+
+            List<HostDetailsModel.Section> sections =
+                HostDetailsModel.Build(host, new HostNameEntry("CR-1", true));
+
+            Check("U-21 always four sections", sections.Count == 4);
+            Check("U-21 section titles",
+                sections[0].Title == "Identity"
+                && sections[1].Title == "Reachability"
+                && sections[2].Title == "Time"
+                && sections[3].Title == "Identification");
+            Check("U-21 identity values",
+                DetailsValue(sections, "IP") == "200.200.200.14"
+                && DetailsValue(sections, "Hostname") == "CR-1"
+                && DetailsValue(sections, "Control-room PC") == "yes"
+                && DetailsValue(sections, "Status") == "DRIFT");
+            Check("U-21 reachability values",
+                DetailsValue(sections, "Ping") == "Online (12 ms)"
+                && DetailsValue(sections, "TTL") == "128"
+                && DetailsValue(sections, "Last checked") == "2026-12-14 12:35:02");
+            Check("U-21 time values",
+                DetailsValue(sections, "Remote time (local)") == "2026-12-14 12:34:56"
+                && DetailsValue(sections, "Remote time (UTC)") == "2026-12-14 05:34:56"
+                && DetailsValue(sections, "Drift") == "+12.5 s"
+                && DetailsValue(sections, "Time source") == "NetRemoteTOD / SMB (445)");
+            Check("U-21 identification values",
+                DetailsValue(sections, "MAC") == "AA-BB-CC-DD-EE-01 (Intel)"
+                && DetailsValue(sections, "Open ports") == "139, 445"
+                && DetailsValue(sections, "NetBIOS") == "PC-01 / PLANT"
+                && DetailsValue(sections, "SMB") == "PC-01 / OS 6.1");
+
+            HostResult bare = new HostResult("200.200.200.20") { Status = HostStatus.Unreachable };
+            List<HostDetailsModel.Section> bareSections = HostDetailsModel.Build(bare, null);
+            Check("U-21 unmeasured fields show a dash",
+                DetailsValue(bareSections, "Hostname") == "(not set)"
+                && DetailsValue(bareSections, "Remote time (UTC)") == "-"
+                && DetailsValue(bareSections, "Drift") == "-"
+                && DetailsValue(bareSections, "Open ports") == "-"
+                && DetailsValue(bareSections, "SMB") == "-");
+            Check("U-21 absent fingerprint does not throw",
+                HostDetailsModel.Build(new HostResult("200.200.200.21") { Fingerprint = null }, null).Count == 4);
+
+            string clipboard = HostDetailsModel.ToPlainText(sections);
+            Check("U-21 clipboard text keeps sections and values",
+                clipboard.Contains("Time")
+                && clipboard.Contains("Time source: NetRemoteTOD / SMB (445)")
+                && clipboard.Contains("IP: 200.200.200.14"));
+            Check("U-21 window title names the host",
+                HostDetailsModel.WindowTitle(host) == "Host details - 200.200.200.14");
+        }
+
+        private static string DetailsValue(List<HostDetailsModel.Section> sections, string label)
+        {
+            foreach (HostDetailsModel.Section section in sections)
+            {
+                foreach (HostDetailsModel.Field field in section.Fields)
+                {
+                    if (field.Label == label)
+                    {
+                        return field.Value;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private static void CheckArpSubnet()
