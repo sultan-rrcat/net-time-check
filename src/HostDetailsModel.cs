@@ -64,7 +64,7 @@ namespace NetTimeCheck
             reachability.Add("TTL", fingerprint.Ttl.HasValue
                 ? fingerprint.Ttl.Value.ToString(CultureInfo.InvariantCulture)
                 : EmptyValue);
-            reachability.Add("Last checked", DateText(result.CheckedAt));
+            reachability.Add("Last status/sync check", DateText(result.CheckedAt));
             sections.Add(reachability);
 
             Section time = new Section("Time");

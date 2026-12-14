@@ -73,6 +73,10 @@ namespace NetTimeCheck
         private readonly Font _guiFont;
         private HostDetailsForm _detailsForm;
 
+        // IP whose details window should open after the scan started from a
+        // PENDING row reports its first measured result; null otherwise.
+        private string _detailsAfterScanIp;
+
         // One entry per host, in host order; rows are kept separately because the
         // grid may be sorted while a scan is running.
         private DataGridViewRow[] _gridRows;
@@ -543,6 +547,7 @@ namespace NetTimeCheck
             _scanWatch.Stop();
             _autoRepeatBox.Checked = false;
             _lastFinishedUtc = DateTime.UtcNow;
+            _detailsAfterScanIp = null;
             Logger.Info("Scan stopped by user");
 
             MarkUnfinishedRowsStopped();
@@ -598,6 +603,7 @@ namespace NetTimeCheck
             _scanRunning = false;
             _scanWatch.Stop();
             _lastFinishedUtc = DateTime.UtcNow;
+            _detailsAfterScanIp = null;
             SetScanningUi(false);
             UpdateCounters();
             UpdateDuration();
@@ -629,6 +635,12 @@ namespace NetTimeCheck
             row.Visible = IsRowVisible(result);
             UpdateCounters();
             UpdateOpenDetails(result);
+
+            if (_detailsAfterScanIp == result.Ip && HostDetailsModel.IsMeasured(result.Status))
+            {
+                _detailsAfterScanIp = null;
+                ShowHostDetails(result);
+            }
         }
 
         private void PrepareRows(string prefix, HostStatus initialStatus)
@@ -795,16 +807,18 @@ namespace NetTimeCheck
                 return;
             }
 
-            // A PENDING row has nothing to show yet, so it only gets the
-            // re-check below; measured rows open the details window as well.
+            // Double-click is a read action: a measured host is shown exactly as
+            // it stands, with no new ping/time call and no SCANNING flash.
             if (HostDetailsModel.IsMeasured(result.Status))
             {
                 ShowHostDetails(result);
+                return;
             }
 
-            if (_scanRunning)
+            if (result.Status != HostStatus.Pending || _scanRunning)
             {
-                // A scan is already in flight; never start a second one.
+                // Already scanning this host, or a scan is in flight: the row
+                // has nothing to open yet and no second scanner may start.
                 return;
             }
 
@@ -815,13 +829,18 @@ namespace NetTimeCheck
             UpdateCounters();
             Logger.Info("Re-check started for " + result.Ip);
 
+            // A PENDING row has no data, so its window opens as soon as the
+            // single-host scan reports the first measured result.
+            _detailsAfterScanIp = result.Ip;
+
             BeginScan(new[] { result.Ip }, "Re-checking " + result.Ip);
         }
 
         /// <summary>
         /// Opens or retargets the single modeless details window. It stays next
-        /// to the grid and follows the host through the re-check, because
-        /// ApplyResult pushes every fresh result of that IP into it.
+        /// to the grid and shows the stored values as they are; a later scan
+        /// (full, auto-repeat or single-host from a PENDING row) that reports a
+        /// new result for that IP refreshes it through ApplyResult.
         /// </summary>
         private void ShowHostDetails(HostResult result)
         {

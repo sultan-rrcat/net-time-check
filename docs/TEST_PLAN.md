@@ -65,13 +65,13 @@ Run locally with `test.cmd` (or `dotnet run -c Release --project tests\Verify`);
 | F-31 | Detected NetBIOS/SMB name on a host with a manual Hostname | detected name appears in the details window only; `hostnames.json` and the Hostname cell are unchanged | |
 | F-32 | Auto-repeat defaults | checkbox off at every start; interval shows 60 s | |
 | F-33 | Stop during a scan with identification probes | stops within 3 s; finished rows keep their values | |
-| F-34 | Double-click a measured row (any cell except Hostname) | the **Host details** window opens with Identity, Reachability, Time and Identification sections; the host is re-checked and the window shows the fresh result; no second window opens for another row | |
+| F-34 | Double-click a measured row (any cell except Hostname) | the **Host details** window opens immediately with Identity, Reachability, Time and Identification; the row does not turn SCANNING and **Last status/sync check** keeps its old value; no network call is made | |
 | F-35 | Set `control_room: true` for one host, restart | its Hostname shows `* name` even with the filter off; ticking **Control room PCs** hides every other row; both filters together show only marked non-OK hosts | |
 | F-36 | Clear the name of a marked host | `*` stays; the entry stays in `hostnames.json` with an empty `hostname` | |
 | F-37 | Close the details window, then double-click another measured row | the same window instance reappears with the new host; **Close** and Esc hide it; no orphan window is left after the main window closes | |
 | F-38 | Hand-edit `hostnames.json` while the app is open, then click **Scan** (or wait for auto-repeat) | new names/marks appear at the start of that scan; the log gains no per-scan "loaded" line | |
 | F-39 | Start the app when `hostnames.json` is missing (with and without an old `hostnames.txt`) | the file appears under `%LOCALAPPDATA%\NetTimeCheck` on the first run; an old text file's names are migrated into it; an empty `hosts` array is written when there is nothing to migrate | |
-| F-40 | Double-click a `PENDING` row (before the first scan) | the row is re-checked but no details window opens; after that scan the row is measured and a double-click opens the window | |
+| F-40 | Double-click a `PENDING` row (before the first scan) | that host is scanned and the **Host details** window opens with its result when it arrives; no other host is contacted | |
 | F-41 | Double-click a Hostname cell | the cell starts inline editing; no details window opens; the name is saved as before | |
 | F-42 | Keep the details window open during auto-repeat | the window updates when its own host is measured; it keeps showing the previous values for other hosts | |
 | F-43 | Click **Copy all** in the details window | clipboard contains the four section titles and every `label: value` line | |

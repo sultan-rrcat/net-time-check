@@ -8,7 +8,7 @@ Designed for **air-gapped, mission-critical networks**: read-only, no installati
 - Scans 254 hosts in parallel; full scan typically finishes in seconds.
 - Per host: `Online (n ms)` / `Offline` in one Ping column, approximate **System Type**, remote time (UTC and local), drift in seconds, status.
 - **System Type (approx.)** from free evidence in every scan: ping TTL, TCP 445 and the time source. Identification probes add read-only evidence for hosts that answered: core TCP ports, MAC vendor, NetBIOS name/role, SMB server info.
-- **Host details** window (double-click any cell except Hostname) shows Identity, Reachability, Time and Identification for that host: status, ping/RTT, TTL, remote times, drift, time source, confidence, evidence, MAC/vendor, open ports and detected names. One reused modeless window, **Copy all** and **Close**.
+- **Host details** window (double-click any cell except Hostname) shows Identity, Reachability, Time and Identification for that host: status, ping/RTT, TTL, remote times, drift, time source, confidence, evidence, MAC/vendor, open ports, detected names and the **Last status/sync check** time. Measured rows open with the values already on screen (no re-check); `PENDING` rows are scanned first. One reused modeless window, **Copy all** and **Close**.
 - Windows hosts: remote time via SMB (`NetRemoteTOD`, same API as `net time`).
 - Linux / network devices: remote time via NTP query (UDP 123) if the device answers.
 - Color-coded results, drift threshold, auto-repeat scan, single-host re-check (double-click), clipboard copy.
@@ -59,8 +59,8 @@ If operator PCs include Windows 10 older than 1903 and cannot install .NET 4.8, 
 ## Usage
 1. Run `NetTimeCheck.exe`.
 2. Confirm the subnet (default `200.200.200`), drift threshold (default 5 s), and optional auto-repeat interval (default 60 s; off until you enable it).
-3. Click **Scan**. Click **Stop** to cancel. Double-click a row's IP, Ping, System Type or time cell to re-check that one host and open its **Host details** window; Ctrl+C copies selected rows. **Show logs** opens the log.
-4. Double-click a **Hostname** cell to label a host. The name is saved immediately and is still there after a restart. Double-click any other cell of a measured row to see its details in the **Host details** window.
+3. Click **Scan**. Click **Stop** to cancel. Double-click a row's IP, Ping, System Type or time cell to open its **Host details** window with the values already shown; a not-yet-scanned row is scanned first. Ctrl+C copies selected rows. **Show logs** opens the log.
+4. Double-click a **Hostname** cell to label a host. The name is saved immediately and is still there after a restart. Double-click any other cell of a measured row to see its details; the window does not re-check the host on open.
 5. Tick **Control room PCs** to show only the hosts marked in `hostnames.json`; the marker is a `*` in the Hostname column. Tick **Problems only** to hide hosts that are in sync.
 
 ### System Type (approx.)

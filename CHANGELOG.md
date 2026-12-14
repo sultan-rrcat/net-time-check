@@ -9,10 +9,12 @@ the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 - **Host details** window for a measured host: four fixed sections (Identity,
   Reachability, Time, Identification) with ping/RTT, TTL, remote times, drift,
-  time source, confidence, evidence, MAC/vendor, open ports and detected names,
-  plus **Copy all** and **Close**. Opened by double-clicking any cell except
-  Hostname; one modeless instance is reused and follows the host through a
-  re-check. `HostDetailsModel` is pure and covered by `tests/Verify` (U-21).
+  time source, last status/sync check, confidence, evidence, MAC/vendor, open
+  ports and detected names, plus **Copy all** and **Close**. Opened by
+  double-clicking any cell except Hostname; measured rows show the stored values
+  without a re-check, `PENDING` rows are scanned first and the window opens with
+  the result. One modeless instance is reused. `HostDetailsModel` is pure and
+  covered by `tests/Verify` (U-21).
 - `test.cmd` wrapper for the verification harness, now under `tests/Verify`.
 - `CONTRIBUTING.md`, `CHANGELOG.md`, and `LICENSE`.
 

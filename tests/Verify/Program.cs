@@ -453,7 +453,7 @@ namespace NetTimeCheck.Verify
             Check("U-21 reachability values",
                 DetailsValue(sections, "Ping") == "Online (12 ms)"
                 && DetailsValue(sections, "TTL") == "128"
-                && DetailsValue(sections, "Last checked") == "2026-12-14 12:35:02");
+                && DetailsValue(sections, "Last status/sync check") == "2026-12-14 12:35:02");
             Check("U-21 time values",
                 DetailsValue(sections, "Remote time (local)") == "2026-12-14 12:34:56"
                 && DetailsValue(sections, "Remote time (UTC)") == "2026-12-14 05:34:56"
