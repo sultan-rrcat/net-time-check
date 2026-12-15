@@ -13,26 +13,17 @@
 
   <ItemGroup>
     <!-- Links, not copies: the harness compiles the app's real source files.
-         Only pure logic, probes, and the logger belong here; never MainForm/Program. -->
-    <Compile Include="..\..\src\NetTimeCheck\HostResult.cs" Link="src\HostResult.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\HostDetailsModel.cs" Link="src\HostDetailsModel.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\HostFingerprint.cs" Link="src\HostFingerprint.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\SystemClassification.cs" Link="src\SystemClassification.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\SystemClassifier.cs" Link="src\SystemClassifier.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\OuiVendorTable.cs" Link="src\OuiVendorTable.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\SubnetInput.cs" Link="src\SubnetInput.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\DriftMath.cs" Link="src\DriftMath.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\PingProbe.cs" Link="src\PingProbe.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\TcpProbe.cs" Link="src\TcpProbe.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\PortScanProbe.cs" Link="src\PortScanProbe.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\NetBiosProbe.cs" Link="src\NetBiosProbe.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\ArpProbe.cs" Link="src\ArpProbe.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\SmbServerInfo.cs" Link="src\SmbServerInfo.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\RemoteTod.cs" Link="src\RemoteTod.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\NtpClient.cs" Link="src\NtpClient.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\Scanner.cs" Link="src\Scanner.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\Logger.cs" Link="src\Logger.cs" />
-    <Compile Include="..\..\src\NetTimeCheck\HostNameStore.cs" Link="src\HostNameStore.cs" />
+         Everything is picked up except the entry point and the code-built
+         windows, which need a UI thread; add any new window to the Exclude
+         list. bin/obj are excluded because the app build drops generated
+         AssemblyInfo/AssemblyAttributes files there, and compiling those here
+         would duplicate assembly attributes. -->
+    <Compile Include="..\..\src\NetTimeCheck\**\*.cs"
+             Exclude="..\..\src\NetTimeCheck\Program.cs;
+                      ..\..\src\NetTimeCheck\Ui\MainForm.cs;
+                      ..\..\src\NetTimeCheck\Ui\HostDetailsForm.cs;
+                      ..\..\src\NetTimeCheck\bin\**\*.cs;
+                      ..\..\src\NetTimeCheck\obj\**\*.cs" />
   </ItemGroup>
 
 </Project>
