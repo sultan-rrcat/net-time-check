@@ -27,6 +27,11 @@ the project uses [Semantic Versioning](https://semver.org/).
   to the **Host details** window, so the grid gets the full window height.
 - Repository layout: `learn/` scratch projects and the .NET learning guide were
   removed; the verification harness moved from `learn/Verify` to `tests/Verify`.
+- Repository layout: the project moved to `src/NetTimeCheck/` and its sources are
+  grouped by concern (`Model/`, `Scanning/`, `Network/`, `Time/`,
+  `Identification/`, `Storage/`, `Ui/`); `HostNameEntry` was extracted to its own
+  file. No behavior change; `build.cmd` and `test.cmd` still run from the
+  repository root.
 
 ### Fixed
 - `hostnames.json` is now created on the first run (or migrated immediately from

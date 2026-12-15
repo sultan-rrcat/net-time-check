@@ -39,41 +39,36 @@ README.md
 CONTRIBUTING.md
 CHANGELOG.md
 LICENSE
-NetTimeCheck.csproj
 NetTimeCheck.sln
-app.manifest         asInvoker, per-monitor DPI awareness
 build.cmd
 test.cmd             runs the tests\Verify harness
 .gitignore
 docs/REQUIREMENTS.md
 docs/ARCHITECTURE.md
 docs/TEST_PLAN.md
-tests/Verify/        verification harness: compiles the real src\*.cs files
-                     (pure logic, parsers, probes). Never part of the release.
-src/Program.cs        entry point, runtime check, global exception handler
-src/MainForm.cs       all UI (code-built), event wiring
-src/HostDetailsModel.cs pure details content (sections/fields) for the details window
-src/HostDetailsForm.cs modeless code-built details window (renders HostDetailsModel)
-src/Scanner.cs        orchestration, concurrency, cancellation, auto-repeat
-src/PingProbe.cs      ICMP + reply TTL
-src/TcpProbe.cs       TCP connect probe (port 445)
-src/PortScanProbe.cs  core TCP sweep for identification (22/23/80/139/443/3389/9100)
-src/NetBiosProbe.cs   NBSTAT UDP 137 query/parse
-src/SmbServerInfo.cs  NetServerGetInfo level 101 (name, version, role flags)
-src/ArpProbe.cs       SendARP + on-link check
-src/OuiVendorTable.cs embedded curated MAC OUI vendor table
-src/HostFingerprint.cs evidence model for the approximate system type
-src/SystemClassifier.cs pure classification rules (TTL/ports/names/vendor)
-src/SystemClassification.cs label + confidence + evidence
-src/RemoteTod.cs      NetRemoteTOD P/Invoke (net time equivalent)
-src/NtpClient.cs      hand-written NTP v3 client (UDP 123)
-src/HostResult.cs     result model + status/confidence enums
-src/SubnetInput.cs    subnet textbox validation + host address list (pure)
-src/DriftMath.cs      drift calculation (pure)
-src/Logger.cs         append-only log under %LOCALAPPDATA%, never next to the exe
-src/HostNameStore.cs  operator hostnames + control-room marks: %LOCALAPPDATA%\NetTimeCheck\hostnames.json (source of truth)
+src/NetTimeCheck/NetTimeCheck.csproj  SDK-style project, zero dependencies
+src/NetTimeCheck/app.manifest         asInvoker, per-monitor DPI awareness
+src/NetTimeCheck/Program.cs           entry point, runtime check, global exception handler
+src/NetTimeCheck/Model/               HostResult + status/confidence enums, HostNameEntry
+src/NetTimeCheck/Scanning/            Scanner (orchestration, concurrency, cancellation,
+                                      auto-repeat) and SubnetInput (validation, pure)
+src/NetTimeCheck/Network/             PingProbe (ICMP + reply TTL), TcpProbe (port 445),
+                                      PortScanProbe (core TCP sweep 22/23/80/139/443/3389/9100)
+src/NetTimeCheck/Time/                RemoteTod (net time equivalent), NtpClient (v3),
+                                      DriftMath (pure)
+src/NetTimeCheck/Identification/      NetBiosProbe (NBSTAT 137), SmbServerInfo (level 101),
+                                      ArpProbe (SendARP + on-link), OuiVendorTable,
+                                      HostFingerprint, SystemClassifier (pure),
+                                      SystemClassification
+src/NetTimeCheck/Storage/             Logger (append-only log) and HostNameStore
+                                      (%LOCALAPPDATA%\NetTimeCheck\hostnames.json)
+src/NetTimeCheck/Ui/                  MainForm, HostDetailsForm (code-built windows) and
+                                      HostDetailsModel (pure details content)
+tests/Verify/                         verification harness: compiles the real
+                                      src/NetTimeCheck/**/*.cs except Program.cs and the
+                                      two windows. Never part of the release.
 ```
-One class per file. Namespace `NetTimeCheck`.
+One class per file. Namespace `NetTimeCheck` (folders are for navigation only; do not add sub-namespaces unless the code splits into a second assembly).
 
 ## 5. Code style
 - 4-space indent, braces on their own line (Allman), `PascalCase` for types/methods, `camelCase` for locals, `_camelCase` for private fields.

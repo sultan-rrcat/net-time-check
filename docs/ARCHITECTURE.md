@@ -169,7 +169,7 @@ CSV export is not part of this build (see `docs/REQUIREMENTS.md`, "Open question
 Only hosts that answered pay the identification stage: worst case 0.7 s port sweep + 0.5 s NBSTAT + 1.5 s SMB info + 1 s ARP, and most live hosts complete much faster. Dead hosts still cost only the base pipeline. The 700 ms port sweep is shared by all core ports, not per port.
 
 ## 6. Build notes
-- Project: `NetTimeCheck.csproj` (SDK-style), `TargetFramework=net48`, `LangVersion=10.0`, `TreatWarningsAsErrors=true`, no `PackageReference`.
+- Project: `src\NetTimeCheck\NetTimeCheck.csproj` (SDK-style), `TargetFramework=net48`, `LangVersion=10.0`, `TreatWarningsAsErrors=true`, no `PackageReference`.
 - The .NET Framework 4.8 Developer Pack provides the reference assemblies, so the compiler rejects any API newer than 4.8. (If the pack is absent the SDK may try to restore a reference-assembly package from NuGet; that works on the online dev PC but is build-time only and is not shipped.)
 - Build with `build.cmd`: it runs `dotnet build -c Release -o dist`, deletes `.pdb`/`.config` side files, and prints the SHA-256. Only `dist\NetTimeCheck.exe` is deployed.
 - Language features requiring runtime types absent from .NET Framework (ranges/indices, records, `init`) are not allowed even though `LangVersion` 10 would accept some of them.
