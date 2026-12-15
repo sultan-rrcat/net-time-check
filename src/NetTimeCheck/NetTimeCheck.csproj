@@ -24,11 +24,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
-  <ItemGroup>
-  <!-- tests/ holds the verification harness; never compile it into the app. -->
-    <Compile Remove="tests\**" />
-  </ItemGroup>
-
   <!-- RULE: no <PackageReference> entries. The app must have zero dependencies. -->
 
 </Project>
