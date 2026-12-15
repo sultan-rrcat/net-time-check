@@ -8,21 +8,6 @@ using System.Text;
 namespace NetTimeCheck
 {
     /// <summary>
-    /// One host: the operator's name plus whether the host is a control-room PC.
-    /// </summary>
-    public sealed class HostNameEntry
-    {
-        public HostNameEntry(string name, bool controlRoom)
-        {
-            Name = name ?? string.Empty;
-            ControlRoom = controlRoom;
-        }
-
-        public string Name { get; }
-        public bool ControlRoom { get; }
-    }
-
-    /// <summary>
     /// Operator-supplied hostnames and control-room marks in
     /// %LOCALAPPDATA%\NetTimeCheck\hostnames.json. The file is the source of
     /// truth: it is read at startup and before every scan, and rewritten after
